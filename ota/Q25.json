@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "datetime": 1797243124,
+    "type": "UNOFFICIAL",
+    "version": "24.0",
+    "files": [
+      {
+        "filename": "lineage-24.0-20261214-UNOFFICIAL-Q25.zip",
+        "sha256": "647ed0a30c25099f363b5634973bd15df010d23eb5f95eda4a6548a3aa5dbbcb",
+        "size": 1225832186,
+        "url": "https://sourceforge.net/projects/q25-lineage/files/lineage-24.0/Q25/12142026/lineage-24.0-20261214-UNOFFICIAL-Q25.zip/download"
+      }
+    ]
+  }
+]
