@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!--
+    Q25 local manifest.
+
+    Build #1 carries the face-unlock, keyboard and touchscreen changes as
+    patches in patches/. This file only pins projects that are not in the
+    upstream LineageOS manifest.
+  -->
+
+  <remote name="muppets" fetch="https://github.com/TheMuppets" />
+
+  <!-- Proprietary blobs for device/xelex/Q25 (device.mk inherits this). -->
+  <project name="proprietary_vendor_xelex_Q25"
+           path="vendor/xelex/Q25"
+           remote="muppets"
+           revision="lineage-24.0" />
+
+  <!-- Common MT6789 vendor makefile inherited by the Q25 device tree. -->
+  <project name="proprietary_vendor_xelex_mt6789-common"
+           path="vendor/xelex/mt6789-common"
+           remote="muppets"
+           revision="lineage-24.0" />
+
+  <!--
+    When a project becomes a long-lived fork, add it here, for example:
+
+    <remote name="bb10" fetch="https://github.com/YOUR_ORG" />
+    <project name="android_frameworks_base"
+             path="frameworks/base"
+             remote="bb10"
+             revision="bb10/lineage-24.0" />
+  -->
+</manifest>

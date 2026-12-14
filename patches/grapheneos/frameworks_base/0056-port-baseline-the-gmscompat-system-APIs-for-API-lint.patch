@@ -1,0 +1,60 @@
+From 2ddb1a56801aeea9e43d9c5ac468cf5b1b3a2b3f Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Tue, 8 Dec 2026 14:54:08 +0000
+Subject: [PATCH 56/59] port: baseline the gmscompat system APIs for API lint
+
+The ported GmsCompat classes are @SystemApi; add the 180 UnflaggedApi entries
+the lint tool generated for them.
+
+Change-Id: Id105a057a9ccf8af15dbb31e2dbf8ce405515263
+---
+ core/api/system-lint-baseline.txt | 39 +++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/core/api/system-lint-baseline.txt b/core/api/system-lint-baseline.txt
+index 19422ae19e7b..b3257e242697 100644
+--- a/core/api/system-lint-baseline.txt
++++ b/core/api/system-lint-baseline.txt
+@@ -2718,3 +2718,42 @@ UnflaggedApi: android.ext.settings.StringSysProperty#get():
+     New API must be flagged with @FlaggedApi: method android.ext.settings.StringSysProperty.get()
+ UnflaggedApi: android.ext.settings.StringSysProperty#put(String):
+     New API must be flagged with @FlaggedApi: method android.ext.settings.StringSysProperty.put(String)
++
++UnflaggedApi: android.Manifest.permission#BLUETOOTH_PRIVILEGED_ANDROID_AUTO:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission.BLUETOOTH_PRIVILEGED_ANDROID_AUTO
++UnflaggedApi: android.Manifest.permission#READ_PRIVILEGED_PHONE_STATE_ANDROID_AUTO:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE_ANDROID_AUTO
++UnflaggedApi: android.Manifest.permission#WIFI_PRIVILEGED_ANDROID_AUTO:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission.WIFI_PRIVILEGED_ANDROID_AUTO
++UnflaggedApi: android.app.compat.gms.AndroidAutoPackageFlag:
++    New API must be flagged with @FlaggedApi: class android.app.compat.gms.AndroidAutoPackageFlag
++UnflaggedApi: android.app.compat.gms.AndroidAutoPackageFlag#GRANT_AUDIO_ROUTING_PERM:
++    New API must be flagged with @FlaggedApi: field android.app.compat.gms.AndroidAutoPackageFlag.GRANT_AUDIO_ROUTING_PERM
++UnflaggedApi: android.app.compat.gms.AndroidAutoPackageFlag#GRANT_PERMS_FOR_ANDROID_AUTO_PHONE_CALLS:
++    New API must be flagged with @FlaggedApi: field android.app.compat.gms.AndroidAutoPackageFlag.GRANT_PERMS_FOR_ANDROID_AUTO_PHONE_CALLS
++UnflaggedApi: android.app.compat.gms.AndroidAutoPackageFlag#GRANT_PERMS_FOR_WIRED_ANDROID_AUTO:
++    New API must be flagged with @FlaggedApi: field android.app.compat.gms.AndroidAutoPackageFlag.GRANT_PERMS_FOR_WIRED_ANDROID_AUTO
++UnflaggedApi: android.app.compat.gms.AndroidAutoPackageFlag#GRANT_PERMS_FOR_WIRELESS_ANDROID_AUTO:
++    New API must be flagged with @FlaggedApi: field android.app.compat.gms.AndroidAutoPackageFlag.GRANT_PERMS_FOR_WIRELESS_ANDROID_AUTO
++UnflaggedApi: android.app.compat.gms.GmsCompat:
++    New API must be flagged with @FlaggedApi: class android.app.compat.gms.GmsCompat
++UnflaggedApi: android.app.compat.gms.GmsCompat#catchOrRethrow(SecurityException):
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.catchOrRethrow(SecurityException)
++UnflaggedApi: android.app.compat.gms.GmsCompat#hasPermission(String):
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.hasPermission(String)
++UnflaggedApi: android.app.compat.gms.GmsCompat#isAndroidAuto():
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.isAndroidAuto()
++UnflaggedApi: android.app.compat.gms.GmsCompat#isEnabled():
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.isEnabled()
++UnflaggedApi: android.app.compat.gms.GmsCompat#isEnabledFor(String, int):
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.isEnabledFor(String,int)
++UnflaggedApi: android.app.compat.gms.GmsCompat#isEnabledFor(android.content.pm.ApplicationInfo):
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsCompat.isEnabledFor(android.content.pm.ApplicationInfo)
++UnflaggedApi: android.app.compat.gms.GmsUtils:
++    New API must be flagged with @FlaggedApi: class android.app.compat.gms.GmsUtils
++UnflaggedApi: android.app.compat.gms.GmsUtils#createAppPlayStoreIntent(String):
++    New API must be flagged with @FlaggedApi: method android.app.compat.gms.GmsUtils.createAppPlayStoreIntent(String)
++UnflaggedApi: android.os.BaseBundle#getBoolean2(String):
++    New API must be flagged with @FlaggedApi: method android.os.BaseBundle.getBoolean2(String)
++UnflaggedApi: android.os.BaseBundle#getNumber(String):
++    New API must be flagged with @FlaggedApi: method android.os.BaseBundle.getNumber(String)

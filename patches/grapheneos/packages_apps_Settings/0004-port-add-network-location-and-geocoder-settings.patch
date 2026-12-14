@@ -1,0 +1,792 @@
+From 0769e6763b3c3aa530e86eb3d9f70066f1f54ce1 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Wed, 9 Dec 2026 10:24:07 +0000
+Subject: [PATCH 4/6] port: add network location and geocoder settings
+
+Port the GrapheneOS Settings ext controllers and add the Network location
+and Geocoder entries to Location services. The values are backed by
+NetworkLocationSettings/GeocoderSettings and the NetworkLocation app.
+
+Change-Id: Ic3a2634916be95408bf5207360e237c5ea708a1a
+---
+ res/values/strings_ext.xml                    |  23 ++
+ res/xml/location_services.xml                 |  12 +
+ .../ext/AbstractListPreferenceController.java | 242 ++++++++++++++++++
+ .../ext/ExtSettingControllerHelper.java       |  72 ++++++
+ .../ext/ExtSettingPrefController.java         |  12 +
+ .../ext/IntSettingPrefController.java         |  62 +++++
+ .../ext/RadioButtonPickerFragment2.java       | 208 +++++++++++++++
+ ...ionServicesGeocoderPreferenceController.kt |  34 +++
+ ...icesNetworkLocationPreferenceController.kt |  38 +++
+ 9 files changed, 703 insertions(+)
+ create mode 100644 src/com/android/settings/ext/AbstractListPreferenceController.java
+ create mode 100644 src/com/android/settings/ext/ExtSettingControllerHelper.java
+ create mode 100644 src/com/android/settings/ext/ExtSettingPrefController.java
+ create mode 100644 src/com/android/settings/ext/IntSettingPrefController.java
+ create mode 100644 src/com/android/settings/ext/RadioButtonPickerFragment2.java
+ create mode 100644 src/com/android/settings/location/LocationServicesGeocoderPreferenceController.kt
+ create mode 100644 src/com/android/settings/location/LocationServicesNetworkLocationPreferenceController.kt
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 3be7c393857..a64983ac35e 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -18,4 +18,27 @@
+     <string name="app_play_integrity_api_blocked">Blocked</string>
+     <string name="app_play_integrity_api_not_blocked">Not blocked</string>
+     <string name="app_play_integrity_see_all_apps">Show apps that used the Play Integrity API</string>
++
++    <string name="aep_default">Default (%1$s)</string>
++    <string name="aep_disabled">Disabled</string>
++    <string name="aep_enabled">Enabled</string>
++
++    <string name="network_location_title">Network location</string>
++    <string name="network_location_footer">
++"Network location is a method of determining your device’s location by using various nearby signals, such as Wi-Fi networks, Bluetooth devices, and cell towers. Your device scans for these signals and sends their identifiers to a server, which then provides positioning data that your device uses to estimate its location. Currently, Wi-Fi networks and cell towers are used.
++
++This method can be particularly useful when GNSS is unavailable or unreliable, such as indoors or in areas with poor satellite reception. Network location provides a quicker way to determine your location before a GNSS lock is acquired or when GNSS signals are weak."
++    </string>
++    <string name="network_location_enabled_grapheneos_apple_proxy">GrapheneOS Apple proxy</string>
++    <string name="network_location_enabled_apple">Apple server</string>
++    <string name="network_location_enabled_apple_china">Apple China server (required for China data)</string>
++    <string name="network_location_disabled">Off</string>
++
++    <string name="geocoder_title">Geocoder</string>
++    <string name="geocoder_footer">
++"Forward and reverse geocoding are processes used to convert between geographic coordinates and human-readable addresses, respectively. Forward geocoding returns the coordinates for a given address, while reverse geocoding returns the address or addresses near a given set of coordinates. Apps can choose to use the geocoder selected here, which performs these lookups using a network-based service."
++    </string>
++    <string name="geocoder_enabled_grapheneos_server">GrapheneOS server</string>
++    <string name="geocoder_enabled_openstreetmap_server">OpenStreetMap server</string>
++    <string name="geocoder_disabled">Off</string>
+ </resources>
+diff --git a/res/xml/location_services.xml b/res/xml/location_services.xml
+index c3734ede4ba..78207ad52a0 100644
+--- a/res/xml/location_services.xml
++++ b/res/xml/location_services.xml
+@@ -34,4 +34,16 @@
+             android:title="@string/location_scanning_bluetooth_always_scanning_title"
+             settings:controller="com.android.settings.location.LocationServicesBluetoothScanningPreferenceController"/>
+ 
++        <com.android.settingslib.RestrictedPreference
++            android:order="1002"
++            android:key="location_services_network_location"
++            android:title="@string/network_location_title"
++            settings:controller="com.android.settings.location.LocationServicesNetworkLocationPreferenceController"/>
++
++        <com.android.settingslib.RestrictedPreference
++            android:order="1003"
++            android:key="location_services_geocoder"
++            android:title="@string/geocoder_title"
++            settings:controller="com.android.settings.location.LocationServicesGeocoderPreferenceController"/>
++
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/ext/AbstractListPreferenceController.java b/src/com/android/settings/ext/AbstractListPreferenceController.java
+new file mode 100644
+index 00000000000..a5686e370ee
+--- /dev/null
++++ b/src/com/android/settings/ext/AbstractListPreferenceController.java
+@@ -0,0 +1,242 @@
++/*
++ * Copyright (C) 2022 GrapheneOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.ext;
++
++import android.app.settings.SettingsEnums;
++import android.content.Context;
++import android.content.Intent;
++import android.net.Uri;
++import android.os.UserHandle;
++import android.text.TextUtils;
++import android.text.format.DateUtils;
++import android.util.SparseIntArray;
++
++import androidx.annotation.Nullable;
++import androidx.annotation.StringRes;
++import androidx.lifecycle.DefaultLifecycleObserver;
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.core.BasePreferenceController;
++import com.android.settings.core.SubSettingLauncher;
++import com.android.settings.dashboard.DashboardFragment;
++import com.android.settings.utils.CandidateInfoExtra;
++import com.android.settingslib.widget.CandidateInfo;
++import com.android.settingslib.widget.FooterPreference;
++
++import java.util.ArrayList;
++import java.util.Objects;
++import java.util.concurrent.TimeUnit;
++
++public abstract class AbstractListPreferenceController extends BasePreferenceController
++    implements DefaultLifecycleObserver {
++
++    private Preference preference;
++    private Entries entries;
++
++    @Nullable
++    public RadioButtonPickerFragment2 fragment;
++
++    protected AbstractListPreferenceController(Context ctx, String key) {
++        super(ctx, key);
++    }
++
++    // call entries.add(entryName, entryValue) to add entries.
++    // entryValues can be mapped from other values or sets of values, as long as getCurrentValue()
++    // and setValue() methods are consistent
++    protected abstract void getEntries(Entries entries);
++
++    public void getEntriesAsCandidates(ArrayList<CandidateInfo> dst) {
++        Entries e = new Entries(mContext);
++        getEntries(e);
++
++        dst.addAll(e.list);
++    }
++
++    protected abstract int getCurrentValue();
++    protected abstract boolean setValue(int val);
++
++    @Override
++    public void updateState(Preference p) {
++        if (entries == null) {
++            entries = new Entries(mContext);
++            getEntries(entries);
++        }
++
++        if (p != preference) {
++            p.setSingleLineTitle(false);
++            p.setPersistent(false);
++            this.preference = p;
++        }
++
++        updatePreference();
++    }
++
++    void updatePreference() {
++        if (fragment != null) {
++            fragment.updateCandidates();
++        }
++
++        Preference p = preference;
++        if (p == null) {
++            return;
++        }
++
++        int idx = entries.getIndexForValue(getCurrentValue());
++        if (idx >= 0) {
++            p.setSummary(entries.list.get(idx).loadLabel());
++        } else {
++            p.setSummary(null);
++        }
++    }
++
++    public static class Entries {
++        private final Context context;
++        private final ArrayList<CandidateInfoExtra> list = new ArrayList<>();
++        private final SparseIntArray valueToIndexMap = new SparseIntArray();
++
++        Entries(Context context) {
++            this.context = context;
++        }
++
++        public void add(@StringRes int title, int value) {
++            add(context.getText(title), value);
++        }
++
++        public void add(@StringRes int title, @StringRes int summary, int value) {
++            add(context.getText(title), context.getText(summary), value);
++        }
++
++        public void add(int duration, TimeUnit timeUnit) {
++            long durationMillis = timeUnit.toMillis(duration);
++            if (durationMillis > Integer.MAX_VALUE) {
++                throw new IllegalArgumentException();
++            }
++
++            add(DateUtils.formatDuration(durationMillis), (int) durationMillis);
++        }
++
++        public void add(CharSequence title, int value) {
++            add(title, null, value, true);
++        }
++
++        public void add(CharSequence title, CharSequence summary, int value) {
++            add(title, summary, value, true);
++        }
++
++        public void add(CharSequence title, @Nullable CharSequence summary, int value, boolean enabled) {
++            String prefKey = Integer.toString(value);
++            list.add(new CandidateInfoExtra(title, summary, prefKey, enabled));
++            valueToIndexMap.put(value, list.size() - 1);
++        }
++
++        public int getIndexForValue(int val) {
++            return valueToIndexMap.get(val, -1);
++        }
++    }
++
++    @Override
++    public boolean isSliceable() {
++        return false;
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return NO_RES;
++    }
++
++    @Override
++    public boolean handlePreferenceTreeClick(Preference preference) {
++        if (!TextUtils.equals(preference.getKey(), getPreferenceKey())) {
++            return super.handlePreferenceTreeClick(preference);
++        }
++
++        if (this.preference instanceof ListPreference) {
++            return super.handlePreferenceTreeClick(preference);
++        }
++
++        UserHandle workProfileUser = getWorkProfileUser();
++        boolean isForWork = workProfileUser != null;
++
++        RadioButtonPickerFragment2.fillArgs(preference, this, isForWork);
++
++        new SubSettingLauncher(preference.getContext())
++                .setDestination(RadioButtonPickerFragment2.class.getName())
++                .setSourceMetricsCategory(preference.getExtras().getInt(DashboardFragment.CATEGORY,
++                                                                        SettingsEnums.PAGE_UNKNOWN))
++                .setTitleText(preference.getTitle())
++                .setArguments(preference.getExtras())
++                .setUserHandle(workProfileUser)
++                .launch();
++        return true;
++    }
++
++    public void addPrefsBeforeList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++
++    }
++
++    public void addPrefsAfterList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++
++    }
++
++    public FooterPreference addFooterPreference(PreferenceScreen screen, @StringRes int text) {
++        Context ctx = screen.getContext();
++        return addFooterPreference(screen, ctx.getText(text), null, null);
++    }
++
++    public FooterPreference addFooterPreference(PreferenceScreen screen,
++                                                @StringRes int text, String learnMoreUrl) {
++        return addFooterPreference(screen, text, R.string.learn_more, learnMoreUrl);
++    }
++
++    public FooterPreference addFooterPreference(
++            PreferenceScreen screen, @StringRes int text,
++            @StringRes int learnMoreText, String learnMoreUrl) {
++        Context ctx = screen.getContext();
++        Runnable learnMoreAction = () -> {
++            var intent = new Intent(Intent.ACTION_VIEW, Uri.parse(learnMoreUrl));
++            ctx.startActivity(intent);
++        };
++        return addFooterPreference(screen, ctx.getText(text),
++                ctx.getText(learnMoreText), learnMoreAction);
++    }
++
++    public FooterPreference addFooterPreference(
++            PreferenceScreen screen, @StringRes int text,
++            @StringRes int learnMoreText, Runnable learnMoreAction) {
++        Context ctx = screen.getContext();
++        return addFooterPreference(screen, ctx.getText(text), ctx.getText(learnMoreText), learnMoreAction);
++    }
++
++    public FooterPreference addFooterPreference(PreferenceScreen screen, CharSequence text,
++                                                @Nullable CharSequence learnMoreText,
++                                                @Nullable Runnable learnMoreAction) {
++        var p = new FooterPreference(screen.getContext());
++        p.setSelectable(false);
++        p.setSummary(text);
++        if (learnMoreText != null) {
++            p.setLearnMoreText(learnMoreText);
++            Objects.requireNonNull(learnMoreAction);
++            p.setLearnMoreAction(v -> learnMoreAction.run());
++        }
++        p.setOrder(Preference.DEFAULT_ORDER);
++        screen.addPreference(p);
++        return p;
++    }
++
++    protected final CharSequence getText(@StringRes int resId) {
++        return mContext.getText(resId);
++    }
++
++    /**
++     * Returns whether to require user credential confirmation before changing this preference.
++     */
++    protected boolean isCredentialConfirmationRequired() {
++        return false;
++    }
++}
+diff --git a/src/com/android/settings/ext/ExtSettingControllerHelper.java b/src/com/android/settings/ext/ExtSettingControllerHelper.java
+new file mode 100644
+index 00000000000..1c8e70d4cdb
+--- /dev/null
++++ b/src/com/android/settings/ext/ExtSettingControllerHelper.java
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (C) 2023 GrapheneOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.ext;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.ext.settings.Setting;
++import android.provider.Settings;
++
++import java.util.function.Consumer;
++
++import static com.android.settings.core.BasePreferenceController.AVAILABLE;
++import static com.android.settings.core.BasePreferenceController.CONDITIONALLY_UNAVAILABLE;
++import static com.android.settings.core.BasePreferenceController.DISABLED_FOR_USER;
++
++public class ExtSettingControllerHelper<T extends Setting> {
++    public final Context context;
++    private final T setting;
++
++    ExtSettingControllerHelper(Context context, T setting) {
++        this.context = context;
++        this.setting = setting;
++    }
++
++    public static int getGlobalSettingAvailability(Context ctx) {
++        return ctx.getUser().isSystem() ? AVAILABLE : DISABLED_FOR_USER;
++    }
++
++    public static int getSecondaryUserOnlySettingAvailability(Context ctx) {
++        return ctx.getUser().isSystem() ? DISABLED_FOR_USER : AVAILABLE;
++    }
++
++    public static int getDevModeSettingAvailability(Context ctx) {
++        ContentResolver cr = ctx.getContentResolver();
++        String key = Settings.Global.DEVELOPMENT_SETTINGS_ENABLED;
++
++        return (Settings.Global.getInt(cr, key, 0) == 0) ?
++            CONDITIONALLY_UNAVAILABLE : AVAILABLE;
++    }
++
++    int getAvailabilityStatus() {
++        if (setting.getScope() != Setting.Scope.PER_USER) {
++            return getGlobalSettingAvailability(context);
++        }
++        return AVAILABLE;
++    }
++
++    private Object observer;
++
++    void onResume(ExtSettingPrefController espc) {
++        registerObserver(espc);
++    }
++
++    void onPause(ExtSettingPrefController espc) {
++        unregisterObserver();
++    }
++
++    void registerObserver(Consumer<T> settingObserver) {
++        if (setting.canObserveState()) {
++            observer = setting.registerObserver(context, context.getMainThreadHandler(), settingObserver);
++        }
++    }
++
++    void unregisterObserver() {
++        if (setting.canObserveState()) {
++            setting.unregisterObserver(context, observer);
++        }
++    }
++}
+diff --git a/src/com/android/settings/ext/ExtSettingPrefController.java b/src/com/android/settings/ext/ExtSettingPrefController.java
+new file mode 100644
+index 00000000000..f641e344b50
+--- /dev/null
++++ b/src/com/android/settings/ext/ExtSettingPrefController.java
+@@ -0,0 +1,12 @@
++package com.android.settings.ext;
++
++import android.ext.settings.Setting;
++
++import androidx.annotation.NonNull;
++import androidx.lifecycle.DefaultLifecycleObserver;
++import androidx.lifecycle.LifecycleOwner;
++
++import java.util.function.Consumer;
++
++interface ExtSettingPrefController<T extends Setting> extends DefaultLifecycleObserver, Consumer<T> {
++}
+diff --git a/src/com/android/settings/ext/IntSettingPrefController.java b/src/com/android/settings/ext/IntSettingPrefController.java
+new file mode 100644
+index 00000000000..38ecc9a89b3
+--- /dev/null
++++ b/src/com/android/settings/ext/IntSettingPrefController.java
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (C) 2022 GrapheneOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.ext;
++
++import android.content.Context;
++import android.ext.settings.IntSetting;
++import android.os.UserHandle;
++
++import androidx.annotation.NonNull;
++import androidx.lifecycle.LifecycleOwner;
++
++public abstract class IntSettingPrefController extends AbstractListPreferenceController
++        implements ExtSettingPrefController<IntSetting>
++{
++    private final IntSetting setting;
++    private final ExtSettingControllerHelper<IntSetting> helper;
++
++    protected IntSettingPrefController(Context ctx, String key, IntSetting setting) {
++        this(ctx, key, setting, ctx.getUser());
++    }
++
++    protected IntSettingPrefController(Context ctx, String key, IntSetting setting, UserHandle user) {
++        super(ctx, key);
++        this.setting = setting;
++        Context userContext = ctx.getUser().equals(user) ? ctx : ctx.createContextAsUser(user, 0);
++        helper = new ExtSettingControllerHelper<>(userContext, setting);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return helper.getAvailabilityStatus();
++    }
++
++    @Override
++    protected final int getCurrentValue() {
++        return setting.get(helper.context);
++    }
++
++    @Override
++    protected boolean setValue(int val) {
++        return setting.put(helper.context, val);
++    }
++
++    @Override
++    public void onResume(@NonNull LifecycleOwner owner) {
++        helper.onResume(this);
++    }
++
++    @Override
++    public void onPause(@NonNull LifecycleOwner owner) {
++        helper.onPause(this);
++    }
++
++    // called by the setting observer
++    @Override
++    public void accept(IntSetting intSetting) {
++        updatePreference();
++    }
++}
+diff --git a/src/com/android/settings/ext/RadioButtonPickerFragment2.java b/src/com/android/settings/ext/RadioButtonPickerFragment2.java
+new file mode 100644
+index 00000000000..a44c9280af7
+--- /dev/null
++++ b/src/com/android/settings/ext/RadioButtonPickerFragment2.java
+@@ -0,0 +1,208 @@
++package com.android.settings.ext;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.Intent;
++import android.os.Bundle;
++
++import androidx.activity.result.ActivityResult;
++import androidx.activity.result.ActivityResultLauncher;
++import androidx.activity.result.contract.ActivityResultContracts;
++import androidx.annotation.Nullable;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.internal.widget.LockPatternUtils;
++import com.android.settings.core.BasePreferenceController;
++import com.android.settings.overlay.FeatureFactory;
++import com.android.settings.password.ChooseLockSettingsHelper;
++import com.android.settings.utils.CandidateInfoExtra;
++import com.android.settings.widget.RadioButtonPickerFragment;
++import com.android.settingslib.widget.CandidateInfo;
++import com.android.settingslib.widget.SelectorWithWidgetPreference;
++
++import java.util.ArrayList;
++import java.util.List;
++
++public class RadioButtonPickerFragment2 extends RadioButtonPickerFragment {
++
++    private final ArrayList<CandidateInfo> candidates = new ArrayList<>();
++
++    static final String KEY_PREF_CONTROLLER_CLASS = "pref_controller";
++    static final String KEY_PREF_KEY = "pref_key";
++
++    private AbstractListPreferenceController prefController;
++
++    public static void fillArgs(Preference pref, AbstractListPreferenceController pc, boolean isForWork) {
++        Bundle args = pref.getExtras();
++        args.putString(KEY_PREF_CONTROLLER_CLASS, pc.getClass().getName());
++        args.putString(KEY_PREF_KEY, pc.getPreferenceKey());
++        args.putBoolean(EXTRA_FOR_WORK, isForWork);
++    }
++
++    @Override
++    public void onCreate(Bundle savedInstanceState) {
++        Bundle args = requireArguments();
++        String prefControllerClass = args.getString(KEY_PREF_CONTROLLER_CLASS);
++        String prefKey = args.getString(KEY_PREF_KEY);
++        boolean forWork = args.getBoolean(EXTRA_FOR_WORK);
++
++        Context ctx = requireContext();
++
++        prefController = (AbstractListPreferenceController) BasePreferenceController
++                .createInstance(ctx,prefControllerClass, prefKey, forWork);
++        prefController.fragment = this;
++
++        super.onCreate(savedInstanceState);
++    }
++
++    private static final String KEY_USER_CREDENTIAL_CONFIRMED = "user_credential_confirmed";
++    private boolean userCredentialConfirmed;
++
++    @Override
++    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++        PreferenceScreen ps = getPreferenceManager().createPreferenceScreen(requireContext());
++        setPreferenceScreen(ps);
++
++        if (savedInstanceState != null) {
++            userCredentialConfirmed = savedInstanceState.getBoolean(
++                    KEY_USER_CREDENTIAL_CONFIRMED, false);
++        }
++
++        updateCandidates();
++    }
++
++    @Override
++    public void onSaveInstanceState(Bundle outState) {
++        super.onSaveInstanceState(outState);
++        outState.putBoolean(KEY_USER_CREDENTIAL_CONFIRMED, userCredentialConfirmed);
++    }
++
++    private Runnable onAfterCredentialConfirmed;
++
++    private void runAfterCredentialConfirmation(Runnable runnable) {
++        if (userCredentialConfirmed) {
++            throw new IllegalStateException();
++        }
++
++        if (onAfterCredentialConfirmed != null) {
++            throw new IllegalStateException();
++        }
++
++        onAfterCredentialConfirmed = runnable;
++
++        var b = new ChooseLockSettingsHelper.Builder(requireActivity());
++        b.setActivityResultLauncher(credentialConfirmationLauncher);
++        b.setForegroundOnly(true);
++        b.show();
++    }
++
++    private final ActivityResultLauncher<Intent> credentialConfirmationLauncher =
++            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
++                this::onCredentialConfirmationResult);
++
++    private void onCredentialConfirmationResult(@Nullable ActivityResult result) {
++        Runnable r = onAfterCredentialConfirmed;
++        onAfterCredentialConfirmed = null;
++
++        if (result != null && result.getResultCode() == Activity.RESULT_OK) {
++            userCredentialConfirmed = true;
++            if (r != null) {
++                r.run();
++            }
++        }
++    }
++
++    @Override
++    public void onStop() {
++        super.onStop();
++        if (!requireActivity().isChangingConfigurations()) {
++            userCredentialConfirmed = false;
++        }
++    }
++
++    @Override
++    protected int getPreferenceScreenResId() {
++        return -1;
++    }
++
++    @Override
++    protected List<? extends CandidateInfo> getCandidates() {
++        candidates.clear();
++        prefController.getEntriesAsCandidates(candidates);
++        return candidates;
++    }
++
++    @Override
++    protected void addPrefsBeforeList(PreferenceScreen screen) {
++        prefController.addPrefsBeforeList(this, screen);
++    }
++
++    @Override
++    protected void addPrefsAfterList(PreferenceScreen screen) {
++        prefController.addPrefsAfterList(this, screen);
++    }
++
++    @Override
++    protected String getDefaultKey() {
++        return Integer.toString(prefController.getCurrentValue());
++    }
++
++    @Override
++    protected boolean setDefaultKey(String key) {
++        if (key.equals(getDefaultKey())) {
++            return true;
++        }
++
++        if (!userCredentialConfirmed && prefController.isCredentialConfirmationRequired()) {
++            Context ctx = requireContext();
++            LockPatternUtils lpu = FeatureFactory.getFeatureFactory()
++                .getSecurityFeatureProvider()
++                .getLockPatternUtils(ctx);
++
++            if (lpu.isSecure(ctx.getUserId())) {
++                runAfterCredentialConfirmation(() -> prefController.setValue(Integer.parseInt(key)));
++                return false;
++            }
++        }
++
++        return prefController.setValue(Integer.parseInt(key));
++    }
++
++    @Override
++    public void bindPreferenceExtra(SelectorWithWidgetPreference pref, String key, CandidateInfo info,
++                                    String defaultKey, String systemDefaultKey) {
++        pref.setSingleLineTitle(false);
++
++        if (info instanceof CandidateInfoExtra) {
++            var cie = (CandidateInfoExtra) info;
++            pref.setSummary(cie.loadSummary());
++        }
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return METRICS_CATEGORY_UNKNOWN;
++    }
++
++    @Override
++    public void onPause() {
++        super.onPause();
++        prefController.onPause(this);
++    }
++
++    private boolean updateCandidatesOnResume;
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        prefController.onResume(this);
++
++        if (updateCandidatesOnResume) {
++            updateCandidates();
++        } else {
++            // updateCandidates() is called from onCreatePrefences() right before the first onResume()
++            updateCandidatesOnResume = true;
++        }
++    }
++}
+diff --git a/src/com/android/settings/location/LocationServicesGeocoderPreferenceController.kt b/src/com/android/settings/location/LocationServicesGeocoderPreferenceController.kt
+new file mode 100644
+index 00000000000..2951671fd99
+--- /dev/null
++++ b/src/com/android/settings/location/LocationServicesGeocoderPreferenceController.kt
+@@ -0,0 +1,34 @@
++package com.android.settings.location
++
++import android.content.Context
++import android.ext.settings.GeocoderSettings
++import androidx.preference.PreferenceScreen
++import com.android.settings.R
++import com.android.settings.ext.IntSettingPrefController
++import com.android.settings.ext.RadioButtonPickerFragment2
++
++/**
++ * Preference controller for Geocoder in Location Services.
++ */
++class LocationServicesGeocoderPreferenceController(ctx: Context, key: String?) :
++    IntSettingPrefController(ctx, key, GeocoderSettings.GEOCODER_SETTING) {
++
++    override fun addPrefsAfterList(fragment: RadioButtonPickerFragment2, screen: PreferenceScreen) {
++        addFooterPreference(screen, R.string.geocoder_footer)
++    }
++
++    override fun getEntries(entries: Entries) {
++        entries.add(
++            R.string.geocoder_enabled_grapheneos_server,
++            GeocoderSettings.GEOCODER_SERVER_GRAPHENEOS
++        )
++        entries.add(
++            R.string.geocoder_enabled_openstreetmap_server,
++            GeocoderSettings.GEOCODER_SERVER_OPENSTREETMAP
++        )
++        entries.add(
++            R.string.geocoder_disabled,
++            GeocoderSettings.GEOCODER_DISABLED
++        )
++    }
++}
+diff --git a/src/com/android/settings/location/LocationServicesNetworkLocationPreferenceController.kt b/src/com/android/settings/location/LocationServicesNetworkLocationPreferenceController.kt
+new file mode 100644
+index 00000000000..4b34ea66db5
+--- /dev/null
++++ b/src/com/android/settings/location/LocationServicesNetworkLocationPreferenceController.kt
+@@ -0,0 +1,38 @@
++package com.android.settings.location
++
++import android.content.Context
++import android.ext.settings.NetworkLocationSettings
++import androidx.preference.PreferenceScreen
++import com.android.settings.R
++import com.android.settings.ext.IntSettingPrefController
++import com.android.settings.ext.RadioButtonPickerFragment2
++
++/**
++ * Preference controller for Network location in Location Services.
++ */
++class LocationServicesNetworkLocationPreferenceController(ctx: Context, key: String?) :
++    IntSettingPrefController(ctx, key, NetworkLocationSettings.NETWORK_LOCATION_SETTING) {
++
++    override fun addPrefsAfterList(fragment: RadioButtonPickerFragment2, screen: PreferenceScreen) {
++        addFooterPreference(screen, R.string.network_location_footer)
++    }
++
++    override fun getEntries(entries: Entries) {
++        entries.add(
++            R.string.network_location_enabled_grapheneos_apple_proxy,
++            NetworkLocationSettings.NETWORK_LOCATION_GRAPHENEOS_APPLE_PROXY
++        )
++        entries.add(
++            R.string.network_location_enabled_apple,
++            NetworkLocationSettings.NETWORK_LOCATION_APPLE
++        )
++        entries.add(
++            R.string.network_location_enabled_apple_china,
++            NetworkLocationSettings.NETWORK_LOCATION_APPLE_CHINA
++        )
++        entries.add(
++            R.string.network_location_disabled,
++            NetworkLocationSettings.NETWORK_LOCATION_DISABLED
++        )
++    }
++}

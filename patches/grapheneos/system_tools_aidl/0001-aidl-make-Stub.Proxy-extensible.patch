@@ -1,0 +1,53 @@
+From f2c87268793fcfaf1d89c8c4b27c628d32a7feb1 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Tue, 8 Dec 2026 14:02:14 +0000
+Subject: [PATCH] aidl: make Stub.Proxy extensible
+
+GmsCompatLib subclasses IPackageManager.Stub.Proxy to redirect a few package
+manager calls inside the sandboxed GMS process. Emit the proxy as a public,
+non-final class with a protected constructor and protected mRemote, and make
+the transaction-code constants public, as GrapheneOS does.
+
+Change-Id: I5dfaa784ae6116b236c8fc4074cc61f88ff94a61
+---
+ generate_java_binder.cpp | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/generate_java_binder.cpp b/generate_java_binder.cpp
+index fdd911aa..ae022530 100644
+--- a/generate_java_binder.cpp
++++ b/generate_java_binder.cpp
+@@ -369,19 +369,21 @@ ProxyClass::ProxyClass(const AidlInterface* interfaceType, const Options& option
+   if (interfaceType->IsDeprecated()) {
+     this->annotations.push_back("@Deprecated");
+   }
+-  this->modifiers = PRIVATE | STATIC | FINAL;
++  this->modifiers = PUBLIC | STATIC;
++  this->comment = "/** @hide */";
+   this->what = Class::CLASS;
+   this->type = interfaceType->GetCanonicalName() + ".Stub.Proxy";
+   this->interfaces.push_back(interfaceType->GetCanonicalName());
+ 
+   // IBinder mRemote
+   mRemote = std::make_shared<Variable>("android.os.IBinder", "mRemote");
+-  this->elements.push_back(std::make_shared<Field>(PRIVATE, mRemote));
++  this->elements.push_back(std::make_shared<Field>(PROTECTED, mRemote));
+ 
+   // Proxy()
+   auto remote = std::make_shared<Variable>("android.os.IBinder", "remote");
+   auto ctor = std::make_shared<Method>();
+   ctor->name = "Proxy";
++  ctor->modifiers = PROTECTED;
+   ctor->statements = std::make_shared<StatementBlock>();
+   ctor->parameters.push_back(remote);
+   ctor->statements->Add(std::make_shared<Assignment>(mRemote, remote));
+@@ -880,7 +882,8 @@ static void GenerateMethods(const AidlInterface& iface, const AidlMethod& method
+   transactCodeName += method.GetName();
+ 
+   auto transactCode =
+-      std::make_shared<Field>(STATIC | FINAL, std::make_shared<Variable>("int", transactCodeName));
++      std::make_shared<Field>(PUBLIC | STATIC | FINAL, std::make_shared<Variable>("int", transactCodeName));
++  transactCode->comment = "/** @hide */";
+   transactCode->value =
+       StringPrintf("(android.os.IBinder.FIRST_CALL_TRANSACTION + %d)", index);
+   stubClass->elements.push_back(transactCode);

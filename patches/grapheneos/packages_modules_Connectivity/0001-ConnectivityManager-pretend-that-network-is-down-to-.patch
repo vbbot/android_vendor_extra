@@ -1,0 +1,375 @@
+From 4f42e2965107156357ee6c51a0e22f8c8349be88 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 5 Oct 2023 09:39:18 +0300
+Subject: [PATCH] ConnectivityManager: pretend that network is down to
+ INTERNET-unaware callers
+
+(cherry picked from commit 7bcec5f5037091b023ed8854e8d47b7c96a232b2)
+---
+ .../src/android/net/ConnectivityManager.java  | 129 ++++++++++++++++++
+ 1 file changed, 129 insertions(+)
+
+diff --git a/framework/src/android/net/ConnectivityManager.java b/framework/src/android/net/ConnectivityManager.java
+index 900d6079bc..0971bd7bdf 100644
+--- a/framework/src/android/net/ConnectivityManager.java
++++ b/framework/src/android/net/ConnectivityManager.java
+@@ -47,6 +47,7 @@ import android.compat.annotation.UnsupportedAppUsage;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.pm.SpecialRuntimePermAppUtils;
+ import android.net.ConnectivityDiagnosticsManager.DataStallReport.DetectionMethod;
+ import android.net.IpSecManager.UdpEncapsulationSocket;
+ import android.net.SocketKeepalive.Callback;
+@@ -1524,6 +1525,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public NetworkInfo getActiveNetworkInfo() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getActiveNetworkInfo();
+         } catch (RemoteException e) {
+@@ -1545,6 +1550,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public Network getActiveNetwork() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getActiveNetwork();
+         } catch (RemoteException e) {
+@@ -1778,6 +1787,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public NetworkInfo getNetworkInfo(int networkType) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getNetworkInfo(networkType);
+         } catch (RemoteException e) {
+@@ -1799,6 +1812,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public NetworkInfo getNetworkInfo(@Nullable Network network) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         return getNetworkInfoForUid(network, Process.myUid(), false);
+     }
+ 
+@@ -1825,6 +1842,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @NonNull
+     public NetworkInfo[] getAllNetworkInfo() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new NetworkInfo[0];
++        }
++
+         try {
+             return mService.getAllNetworkInfo();
+         } catch (RemoteException e) {
+@@ -1864,6 +1885,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @UnsupportedAppUsage
+     public Network getNetworkForType(int networkType) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getNetworkForType(networkType);
+         } catch (RemoteException e) {
+@@ -1887,6 +1912,10 @@ public class ConnectivityManager {
+     @NonNull
+     @Deprecated
+     public Network[] getAllNetworks() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new Network[0];
++        }
++
+         try {
+             return mService.getAllNetworks();
+         } catch (RemoteException e) {
+@@ -1925,6 +1954,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 109783091)
+     public LinkProperties getActiveLinkProperties() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getActiveLinkProperties();
+         } catch (RemoteException e) {
+@@ -1950,6 +1983,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 130143562)
+     public LinkProperties getLinkProperties(int networkType) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getLinkPropertiesForType(networkType);
+         } catch (RemoteException e) {
+@@ -1967,6 +2004,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public LinkProperties getLinkProperties(@Nullable Network network) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getLinkProperties(network);
+         } catch (RemoteException e) {
+@@ -2021,6 +2062,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @Nullable
+     public NetworkCapabilities getNetworkCapabilities(@Nullable Network network) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return null;
++        }
++
+         try {
+             return mService.getNetworkCapabilities(
+                     network, mContext.getOpPackageName(), mContext.getAttributionTag());
+@@ -3025,6 +3070,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetherableIfaces() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetherableIfaces();
+     }
+ 
+@@ -3040,6 +3089,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetheredIfaces() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetheredIfaces();
+     }
+ 
+@@ -3061,6 +3114,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetheringErroredIfaces() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetheringErroredIfaces();
+     }
+ 
+@@ -3369,6 +3426,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetherableUsbRegexs() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetherableUsbRegexs();
+     }
+ 
+@@ -3387,6 +3448,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetherableWifiRegexs() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetherableWifiRegexs();
+     }
+ 
+@@ -3406,6 +3471,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage
+     @Deprecated
+     public String[] getTetherableBluetoothRegexs() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return new String[0];
++        }
++
+         return getTetheringManager().getTetherableBluetoothRegexs();
+     }
+ 
+@@ -3546,6 +3615,10 @@ public class ConnectivityManager {
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     @Deprecated
+     public int getLastTetherError(String iface) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return TetheringManager.TETHER_ERROR_UNKNOWN_IFACE;
++        }
++
+         int error = getTetheringManager().getLastTetherError(iface);
+         if (error == TetheringManager.TETHER_ERROR_UNKNOWN_TYPE) {
+             // TETHER_ERROR_UNKNOWN_TYPE was introduced with TetheringManager and has never been
+@@ -3688,6 +3761,10 @@ public class ConnectivityManager {
+      *                        Internet using {@code network} or {@code false} if not.
+      */
+     public void reportNetworkConnectivity(@Nullable Network network, boolean hasConnectivity) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         printStackTrace();
+         try {
+             mService.reportNetworkConnectivity(network, hasConnectivity);
+@@ -3794,6 +3871,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 130143562)
+     public boolean isNetworkSupported(int networkType) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return false;
++        }
++
+         try {
+             return mService.isNetworkSupported(networkType);
+         } catch (RemoteException e) {
+@@ -3814,6 +3895,10 @@ public class ConnectivityManager {
+      */
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public boolean isActiveNetworkMetered() {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return false;
++        }
++
+         try {
+             return mService.isActiveNetworkMetered();
+         } catch (RemoteException e) {
+@@ -5249,6 +5334,10 @@ public class ConnectivityManager {
+      *                  corresponding NetworkRequest you'd like to remove. Cannot be null.
+      */
+     public void releaseNetworkRequest(@NonNull PendingIntent operation) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         printStackTrace();
+         checkPendingIntentNotNull(operation);
+         try {
+@@ -5296,6 +5385,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public void registerNetworkCallback(@NonNull NetworkRequest request,
+             @NonNull NetworkCallback networkCallback) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         registerNetworkCallback(request, networkCallback, getDefaultHandler());
+     }
+ 
+@@ -5324,6 +5417,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public void registerNetworkCallback(@NonNull NetworkRequest request,
+             @NonNull NetworkCallback networkCallback, @NonNull Handler handler) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         CallbackHandler cbHandler = new CallbackHandler(handler);
+         NetworkCapabilities nc = request.networkCapabilities;
+         sendRequestForNetwork(nc, networkCallback, 0, LISTEN, TYPE_NONE, cbHandler);
+@@ -5372,6 +5469,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public void registerNetworkCallback(@NonNull NetworkRequest request,
+             @NonNull PendingIntent operation) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         printStackTrace();
+         checkPendingIntentNotNull(operation);
+         try {
+@@ -5407,6 +5508,10 @@ public class ConnectivityManager {
+      */
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public void registerDefaultNetworkCallback(@NonNull NetworkCallback networkCallback) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         registerDefaultNetworkCallback(networkCallback, getDefaultHandler());
+     }
+ 
+@@ -5433,6 +5538,10 @@ public class ConnectivityManager {
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public void registerDefaultNetworkCallback(@NonNull NetworkCallback networkCallback,
+             @NonNull Handler handler) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         registerDefaultNetworkCallbackForUid(Process.INVALID_UID, networkCallback, handler);
+     }
+ 
+@@ -5538,6 +5647,10 @@ public class ConnectivityManager {
+     @SuppressLint("ExecutorRegistration")
+     public void registerBestMatchingNetworkCallback(@NonNull NetworkRequest request,
+             @NonNull NetworkCallback networkCallback, @NonNull Handler handler) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         final NetworkCapabilities nc = request.networkCapabilities;
+         final CallbackHandler cbHandler = new CallbackHandler(handler);
+         sendRequestForNetwork(nc, networkCallback, 0, LISTEN_FOR_BEST, TYPE_NONE, cbHandler);
+@@ -5556,6 +5669,10 @@ public class ConnectivityManager {
+      * @return {@code true} on success, {@code false} if the {@link Network} is no longer valid.
+      */
+     public boolean requestBandwidthUpdate(@NonNull Network network) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return false;
++        }
++
+         try {
+             return mService.requestBandwidthUpdate(network);
+         } catch (RemoteException e) {
+@@ -5576,6 +5693,10 @@ public class ConnectivityManager {
+      * @param networkCallback The {@link NetworkCallback} used when making the request.
+      */
+     public void unregisterNetworkCallback(@NonNull NetworkCallback networkCallback) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         printStackTrace();
+         checkCallbackNotNull(networkCallback);
+         final List<NetworkRequest> reqs = new ArrayList<>();
+@@ -5618,6 +5739,10 @@ public class ConnectivityManager {
+      *                  Cannot be null.
+      */
+     public void unregisterNetworkCallback(@NonNull PendingIntent operation) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return;
++        }
++
+         releaseNetworkRequest(operation);
+     }
+ 
+@@ -5837,6 +5962,10 @@ public class ConnectivityManager {
+      */
+     @RequiresPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+     public @MultipathPreference int getMultipathPreference(@Nullable Network network) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            return 0;
++        }
++
+         try {
+             return mService.getMultipathPreference(network);
+         } catch (RemoteException e) {

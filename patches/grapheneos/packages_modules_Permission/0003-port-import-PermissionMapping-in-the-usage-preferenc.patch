@@ -1,0 +1,27 @@
+From 2df81e00e558308bdd68fc46dae108c06c8cba89 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Mon, 7 Dec 2026 16:24:01 +0000
+Subject: [PATCH 3/3] port: import PermissionMapping in the usage preference
+ utils
+
+The GrapheneOS usage-summary patch uses PermissionMapping but the import came
+from a GrapheneOS commit this series does not carry; kotlinc failed with an
+unresolved reference.
+
+Change-Id: I03e34038570e2098ab397c235e226636cac7b1c9
+---
+ .../ui/model/v31/PermissionUsageControlPreferenceUtils.kt        | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v31/PermissionUsageControlPreferenceUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v31/PermissionUsageControlPreferenceUtils.kt
+index 564ffd5a5f..aadaf61531 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v31/PermissionUsageControlPreferenceUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v31/PermissionUsageControlPreferenceUtils.kt
+@@ -31,6 +31,7 @@ import com.android.permissioncontroller.PermissionControllerStatsLog.PERMISSION_
+ import com.android.permissioncontroller.R
+ import com.android.permissioncontroller.permission.ui.ManagePermissionsActivity
+ import com.android.permissioncontroller.permission.utils.KotlinUtils
++import com.android.permissioncontroller.permission.utils.PermissionMapping
+ import com.android.permissioncontroller.permission.utils.StringUtils
+ 
+ @RequiresApi(Build.VERSION_CODES.S)

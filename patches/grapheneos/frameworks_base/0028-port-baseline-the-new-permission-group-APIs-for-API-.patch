@@ -1,0 +1,41 @@
+From 1491a6091788547363134ac2732f3678c71d49ae Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Mon, 7 Dec 2026 17:40:23 +0000
+Subject: [PATCH 28/59] port: baseline the new permission-group APIs for API
+ lint
+
+INTERNET and OTHER_SENSORS become public permission groups (and the network
+group label a public string), which API lint requires to be flagged or
+baselined. They are intentional stable API for the ported features.
+
+Change-Id: I8981bda48342f6b52daf4d40fcc253c17ffc3429
+---
+ core/api/lint-baseline.txt | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/core/api/lint-baseline.txt b/core/api/lint-baseline.txt
+index 04149ca5356e..0944bc215b63 100644
+--- a/core/api/lint-baseline.txt
++++ b/core/api/lint-baseline.txt
+@@ -1187,6 +1187,12 @@ Todo: android.provider.ContactsContract.RawContacts#newEntityIterator(android.da
+     Documentation mentions 'TODO'
+ 
+ 
++UnflaggedApi: android.Manifest.permission#OTHER_SENSORS:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission.OTHER_SENSORS
++UnflaggedApi: android.Manifest.permission_group#NETWORK:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission_group.NETWORK
++UnflaggedApi: android.Manifest.permission_group#OTHER_SENSORS:
++    New API must be flagged with @FlaggedApi: field android.Manifest.permission_group.OTHER_SENSORS
+ UnflaggedApi: android.R.color#on_surface_disabled_material:
+     New API must be flagged with @FlaggedApi: field android.R.color.on_surface_disabled_material
+ UnflaggedApi: android.R.color#outline_disabled_material:
+@@ -1247,6 +1253,8 @@ UnflaggedApi: android.R.dimen#system_corner_radius_xlarge:
+     New API must be flagged with @FlaggedApi: field android.R.dimen.system_corner_radius_xlarge
+ UnflaggedApi: android.R.dimen#system_corner_radius_xsmall:
+     New API must be flagged with @FlaggedApi: field android.R.dimen.system_corner_radius_xsmall
++UnflaggedApi: android.R.string#permgrouplab_network:
++    New API must be flagged with @FlaggedApi: field android.R.string.permgrouplab_network
+ UnflaggedApi: android.accessibilityservice.AccessibilityService#OVERLAY_RESULT_INTERNAL_ERROR:
+     New API must be flagged with @FlaggedApi: field android.accessibilityservice.AccessibilityService.OVERLAY_RESULT_INTERNAL_ERROR
+ UnflaggedApi: android.accessibilityservice.AccessibilityService#OVERLAY_RESULT_INVALID:

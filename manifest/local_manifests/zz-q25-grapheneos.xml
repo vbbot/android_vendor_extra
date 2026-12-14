@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!--
+    GrapheneOS projects required by the ported framework code.
+
+    The GrapheneOS known-packages/PackageExt layer (patch series
+    patches/grapheneos) needs two modules that Lineage does not carry:
+
+      * app_compat_config_proto-src, a filegroup declared by
+        packages/apps/AppCompatConfig/generator/proto/Android.bp and used by
+        frameworks/base/proto/Android.bp for framework-protos;
+      * AppCompatConfig, the prebuilt config-holder app module that
+        frameworks/base/services/Android.bp lists in `required`.
+
+    Both are pinned to the revisions in the GrapheneOS manifest tag
+    2026113000 (AOSP android-17.0.0_r1), the same tag the feature patches were
+    taken from. Remove this file only together with the GrapheneOS series.
+  -->
+
+  <remote name="grapheneos" fetch="https://github.com/GrapheneOS" />
+
+  <project name="platform_packages_apps_AppCompatConfig"
+           path="packages/apps/AppCompatConfig"
+           remote="grapheneos"
+           revision="d48a1d338f8a248902589f1de7240fb5a6c611e9" />
+
+  <project name="platform_external_AppCompatConfig"
+           path="external/AppCompatConfig"
+           remote="grapheneos"
+           revision="8798038537b1951d626e8ce8204269c3abacf376" />
+
+  <!-- Sandboxed Google Play (GmsCompat) and its config holders. -->
+  <project name="platform_packages_apps_GmsCompat"
+           path="packages/apps/GmsCompat"
+           remote="grapheneos"
+           revision="dfa825dc74281ff8d6db90731f8facb44b3238c9" />
+
+  <project name="platform_external_GmsCompatConfig"
+           path="external/GmsCompatConfig"
+           remote="grapheneos"
+           revision="fc0f96a916f59759c645f219b4f867b9c5e91fed" />
+
+  <project name="platform_external_AppStore"
+           path="external/AppStore"
+           remote="grapheneos"
+           revision="57a8107a4aba6774c2215fb454772b1a20b7f346" />
+
+  <!-- Network location and geocoder (privileged system provider). -->
+  <project name="platform_packages_apps_NetworkLocation"
+           path="packages/apps/NetworkLocation"
+           remote="grapheneos"
+           revision="474472e844069392236782df2568db1f404945d0" />
+</manifest>

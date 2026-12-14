@@ -1,8 +1,8 @@
-From 2f329ab1e4799eaa662f9b0bbcc1650cb8c36c1a Mon Sep 17 00:00:00 2001
+From 98733e1f673b234dd1ca995400b949e3d24e7a44 Mon Sep 17 00:00:00 2001
 From: Pranav Vashi <neobuddy89@gmail.com>
 Date: Sun, 7 Jan 2024 01:51:03 +0530
-Subject: [PATCH 06/12] SystemUI: biometrics: Follow user setting to confirm
- face unlock
+Subject: [PATCH 6/8] SystemUI: biometrics: Follow user setting to confirm face
+ unlock
 
 * It seems that AOSP code migration has some pending clean up
   which creates issue of not honoring setConfirmationRequired(false)
@@ -19,7 +19,7 @@ Signed-off-by: Dmitrii <bankersenator@gmail.com>
  2 files changed, 3 insertions(+), 16 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/data/repository/PromptRepository.kt b/packages/SystemUI/src/com/android/systemui/biometrics/data/repository/PromptRepository.kt
-index adc276e4e44e..0c51d1bde4ef 100644
+index adc276e4..0c51d1bd 100644
 --- a/packages/SystemUI/src/com/android/systemui/biometrics/data/repository/PromptRepository.kt
 +++ b/packages/SystemUI/src/com/android/systemui/biometrics/data/repository/PromptRepository.kt
 @@ -149,17 +149,9 @@ constructor(
@@ -42,10 +42,10 @@ index adc276e4e44e..0c51d1bde4ef 100644
      override fun setPrompt(
          promptInfo: PromptInfo,
 diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/PromptViewModel.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/PromptViewModel.kt
-index 72ad37583be0..4502d781a4b2 100644
+index 2e5963e9..9ce0f64c 100644
 --- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/PromptViewModel.kt
 +++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/PromptViewModel.kt
-@@ -308,10 +308,7 @@ constructor(
+@@ -296,10 +296,7 @@ constructor(
       * If the API caller or the user's personal preferences require explicit confirmation after
       * successful authentication. Confirmation always required when in explicit flow.
       */
@@ -57,7 +57,7 @@ index 72ad37583be0..4502d781a4b2 100644
  
      /**
       * When fingerprint and face modalities are enrolled, indicates whether only face auth has
-@@ -853,11 +850,9 @@ constructor(
+@@ -837,11 +834,9 @@ constructor(
      }
  
      private suspend fun needsExplicitConfirmation(modality: BiometricModality): Boolean {
@@ -71,5 +71,5 @@ index 72ad37583be0..4502d781a4b2 100644
          // fingerprint only never requires confirmation
          return false
 -- 
-2.53.0
+2.56.1
 

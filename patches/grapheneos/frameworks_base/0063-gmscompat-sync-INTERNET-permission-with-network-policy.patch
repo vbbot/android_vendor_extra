@@ -1,0 +1,225 @@
+From c0218223f2afc0a94225a18d772a16190d62cbbc Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Sat, 12 Dec 2026 11:07:58 +0000
+Subject: [PATCH] gmscompat: sync INTERNET permission with network policy
+
+The CalyxOS per-UID INTERNET firewall in NetworkPolicyManagerService
+adds POLICY_REJECT_ALL at package-add when the app does not have the
+effective INTERNET permission. It never removes the policy when the
+GrapheneOS special runtime permission is granted later. The GmsCompat
+Wireless Android Auto toggle grants the effective INTERNET check
+through AndroidAutoHooks and calls
+PermissionManager.updatePermissionStateAndInvalidateCache(), but that
+only refreshes PermissionManager's cache; the CalyxOS
+mInternetPermissionMap and POLICY_REJECT_ALL remain stale and the
+firewall drops the app's packets.
+
+Add NetworkPolicyManagerInternal.onInternetPermissionChanged(uid) and
+call it from PermissionManagerService after
+updatePermissionStateAndInvalidateCache() (GmsCompat package flags and
+edit-gos-package-state update-permission-state) and after
+grantRuntimePermission/revokeRuntimePermission for INTERNET (the
+Settings Network toggle). The network policy service invalidates its
+own cache, sets or clears POLICY_REJECT_ALL from the effective
+permission, and updates the firewall rules. The package receiver also
+self-heals on PACKAGE_ADDED/PACKAGE_CHANGED.
+
+This keeps the CalyxOS firewall in sync with the GrapheneOS special
+runtime permission instead of requiring a manual netpolicy clear after
+every install or permission-toggle change.
+
+Change-Id: If8461a7d36e50e0f12a2a660f43a75726c03233c
+---
+ .../net/NetworkPolicyManagerInternal.java     | 11 +++
+ .../net/NetworkPolicyManagerService.java      | 70 +++++++++++++------
+ .../permission/PermissionManagerService.java  | 22 ++++++
+ 3 files changed, 82 insertions(+), 21 deletions(-)
+
+diff --git a/services/core/java/com/android/server/net/NetworkPolicyManagerInternal.java b/services/core/java/com/android/server/net/NetworkPolicyManagerInternal.java
+index 62a5b0562bd1..cbc9562e6a8a 100644
+--- a/services/core/java/com/android/server/net/NetworkPolicyManagerInternal.java
++++ b/services/core/java/com/android/server/net/NetworkPolicyManagerInternal.java
+@@ -101,6 +101,17 @@ public abstract class NetworkPolicyManagerInternal {
+     /** Informs that the Low Power Standby allowlist has changed */
+     public abstract void setLowPowerStandbyAllowlist(int[] uids);
+ 
++    /**
++     * Informs that the effective INTERNET permission for a UID changed.
++     *
++     * <p>This includes the GrapheneOS special runtime permission and per-package
++     * permission overrides, not only PackageManager runtime permission grants. The
++     * CalyxOS per-UID INTERNET firewall must follow the effective permission so
++     * that POLICY_REJECT_ALL does not remain set after network access is granted.
++     */
++    public void onInternetPermissionChanged(int uid) {
++    }
++
+     /** Update the {@code blockedReasons} taking into account the {@code procState} of the uid */
+     public static int updateBlockedReasonsWithProcState(int blockedReasons,
+             @ProcessState int procState) {
+diff --git a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+index 797013a7f25a..96e5d3d984f0 100644
+--- a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
++++ b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+@@ -36,6 +36,7 @@ import static android.app.ActivityManager.procStateToString;
+ import static android.app.PendingIntent.FLAG_IMMUTABLE;
+ import static android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+ import static android.content.Intent.ACTION_PACKAGE_ADDED;
++import static android.content.Intent.ACTION_PACKAGE_CHANGED;
+ import static android.content.Intent.ACTION_UID_REMOVED;
+ import static android.content.Intent.ACTION_USER_ADDED;
+ import static android.content.Intent.ACTION_USER_REMOVED;
+@@ -1224,6 +1225,7 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
+             // listen for package changes to update policy
+             final IntentFilter packageFilter = new IntentFilter();
+             packageFilter.addAction(ACTION_PACKAGE_ADDED);
++            packageFilter.addAction(ACTION_PACKAGE_CHANGED);
+             packageFilter.addDataScheme("package");
+             mContext.registerReceiverForAllUsers(mPackageReceiver, packageFilter, null, mHandler);
+ 
+@@ -1525,34 +1527,45 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
+             final int uid = intent.getIntExtra(EXTRA_UID, -1);
+             if (uid == -1) return;
+ 
+-            if (ACTION_PACKAGE_ADDED.equals(action)) {
+-                // update rules for UID, since it might be subject to
+-                // global background data policy
+-                // Clear the cache for the app
++            if (ACTION_PACKAGE_ADDED.equals(action) || ACTION_PACKAGE_CHANGED.equals(action)) {
++                // Update rules for the UID, since the package may have gained or lost
++                // the effective INTERNET permission (including GrapheneOS package
++                // permission overrides) and the policy must follow it.
+                 synchronized (mUidRulesFirstLock) {
+-                    mInternetPermissionMap.delete(uid);
+-                    if (!hasInternetPermissionUL(uid) && !isSystemApp(uid)) {
+-                        Slog.i(TAG, "ACTION_PACKAGE_ADDED for uid=" + uid + ", no INTERNET");
+-                        addUidPolicy(uid, POLICY_REJECT_ALL);
+-                    }
+-                    updateRestrictionRulesForUidUL(uid);
++                    updateInternetPermissionPolicyUL(uid);
+                 }
+             }
+         }
++    };
+ 
+-        private boolean isSystemApp(int uid) {
+-            final String packageName = getPackageForUid(uid);
+-            if (packageName == null) return false;
+-            final ApplicationInfo appInfo;
+-            try {
+-                appInfo = mContext.getPackageManager().getApplicationInfo(packageName,
+-                        PackageManager.MATCH_UNINSTALLED_PACKAGES);
+-            } catch (PackageManager.NameNotFoundException ignored) {
+-                return false;
++    private boolean isSystemApp(int uid) {
++        final String packageName = getPackageForUid(uid);
++        if (packageName == null) return false;
++        final ApplicationInfo appInfo;
++        try {
++            appInfo = mContext.getPackageManager().getApplicationInfo(packageName,
++                    PackageManager.MATCH_UNINSTALLED_PACKAGES);
++        } catch (PackageManager.NameNotFoundException ignored) {
++            return false;
++        }
++        return appInfo.isSystemApp();
++    }
++
++    @GuardedBy("mUidRulesFirstLock")
++    private void updateInternetPermissionPolicyUL(int uid) {
++        mInternetPermissionMap.delete(uid);
++        // addUidPolicy/removeUidPolicy reject non-app UIDs. System UIDs such as
++        // the network stack hold INTERNET and must never reach the policy calls.
++        if (UserHandle.isApp(uid)) {
++            if (hasInternetPermissionUL(uid)) {
++                removeUidPolicy(uid, POLICY_REJECT_ALL);
++            } else if (!isSystemApp(uid)) {
++                Slog.i(TAG, "UID " + uid + " has no INTERNET, adding POLICY_REJECT_ALL");
++                addUidPolicy(uid, POLICY_REJECT_ALL);
+             }
+-            return appInfo.isSystemApp();
+         }
+-    };
++        updateRestrictionRulesForUidUL(uid);
++    }
+ 
+     final private BroadcastReceiver mUidRemovedReceiver = new BroadcastReceiver() {
+         @Override
+@@ -7176,6 +7189,21 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
+             }
+         }
+ 
++        @Override
++        public void onInternetPermissionChanged(int uid) {
++            // Called on the caller's binder thread with the caller's identity.
++            // addUidPolicy/removeUidPolicy require MANAGE_NETWORK_POLICY, which
++            // the calling app does not hold, so act as system_server here.
++            final long token = Binder.clearCallingIdentity();
++            try {
++                synchronized (mUidRulesFirstLock) {
++                    updateInternetPermissionPolicyUL(uid);
++                }
++            } finally {
++                Binder.restoreCallingIdentity(token);
++            }
++        }
++
+         @Override
+         public void onTempPowerSaveWhitelistChange(int appId, boolean added,
+                 @ReasonCode int reasonCode, @Nullable String reason) {
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+index 9026ba88460c..d264ab139866 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -79,6 +79,7 @@ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.util.ArrayUtils;
+ import com.android.internal.util.Preconditions;
+ import com.android.server.LocalServices;
++import com.android.server.net.NetworkPolicyManagerInternal;
+ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+ import com.android.server.pm.PackageManagerService;
+ import com.android.server.pm.PackageMetrics;
+@@ -595,6 +596,21 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+         }
++        onInternetPermissionChanged(packageName, userId);
++    }
++
++    private void onInternetPermissionChanged(String packageName, int userId) {
++        final PackageState packageState =
++                mPackageManagerInt.getPackageStateInternal(packageName);
++        if (packageState == null) {
++            return;
++        }
++        final NetworkPolicyManagerInternal npm =
++                LocalServices.getService(NetworkPolicyManagerInternal.class);
++        if (npm != null) {
++            npm.onInternetPermissionChanged(
++                    UserHandle.getUid(userId, packageState.getAppId()));
++        }
+     }
+ 
+     /* Start of delegate methods to PermissionManagerServiceInterface */
+@@ -691,6 +707,9 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             String persistentDeviceId, int userId) {
+         mPermissionManagerServiceImpl.grantRuntimePermission(packageName, permissionName,
+                 persistentDeviceId, userId);
++        if (Manifest.permission.INTERNET.equals(permissionName)) {
++            onInternetPermissionChanged(packageName, userId);
++        }
+     }
+ 
+     @Override
+@@ -698,6 +717,9 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             String persistentDeviceId, int userId, String reason) {
+         mPermissionManagerServiceImpl.revokeRuntimePermission(packageName, permissionName,
+                 persistentDeviceId, userId, reason);
++        if (Manifest.permission.INTERNET.equals(permissionName)) {
++            onInternetPermissionChanged(packageName, userId);
++        }
+     }
+ 
+     @Override
+-- 
+2.43.0
+

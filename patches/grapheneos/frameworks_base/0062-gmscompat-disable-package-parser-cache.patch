@@ -1,0 +1,26 @@
+From a35e981825780ce63710044bf73eb32cc6e0f412 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Thu, 10 Dec 2026 16:15:30 +0000
+Subject: [PATCH] gmscompat: disable the package parser cache
+
+Change-Id: Ib12368875ab8a6915afce6938acb417b4392a867
+---
+ .../java/com/android/server/pm/PackageManagerServiceUtils.java  | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+index 27935d0ea920..25b2283d6472 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
++++ b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+@@ -177,7 +177,7 @@ public class PackageManagerServiceUtils {
+     /**
+      * The initial enabled state of the cache before other checks are done.
+      */
+-    private static final boolean DEFAULT_PACKAGE_PARSER_CACHE_ENABLED = true;
++    private static final boolean DEFAULT_PACKAGE_PARSER_CACHE_ENABLED = false;
+ 
+     /**
+      * Whether to skip all other checks and force the cache to be enabled.
+-- 
+2.43.0
+

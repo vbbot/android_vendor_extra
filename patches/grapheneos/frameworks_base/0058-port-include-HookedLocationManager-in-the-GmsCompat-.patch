@@ -1,0 +1,242 @@
+From affa4597c51aa74138e215ff90c3e878e10440f7 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Tue, 8 Dec 2026 20:30:45 +0000
+Subject: [PATCH 58/59] port: include HookedLocationManager in the GmsCompat
+ layer
+
+GmsCompatConfig requires android.location.HookedLocationManager: its
+[android.location.HookedLocationManager] stub section is resolved by
+Class.forName when GmsCompatService starts. Without the class the whole
+config parse throws, GmsCompatService exits, and every GmsCompat client
+(including Play Store) waits for the config binding and ANRs at startup.
+
+Port the class from GrapheneOS 89c9528313d7 (add support for hooking
+LocationManager methods) and 3708efda4530, plus the integration points:
+AppBindArgs flag index, ActivityThreadHooks setFlags, the
+SystemServiceRegistry location fetcher and PackageManagerHooks flag
+computation.
+
+Change-Id: Ia7f69e31f8520985bd3382199a19caf4a5a89f9e
+---
+ .../java/android/app/ActivityThreadHooks.java |   3 +
+ core/java/android/app/AppBindArgs.java        |   1 +
+ .../android/app/SystemServiceRegistry.java    |   4 +
+ .../location/HookedLocationManager.java       | 132 ++++++++++++++++++
+ .../server/ext/PackageManagerHooks.java       |   3 +
+ 5 files changed, 143 insertions(+)
+ create mode 100644 location/java/android/location/HookedLocationManager.java
+
+diff --git a/core/java/android/app/ActivityThreadHooks.java b/core/java/android/app/ActivityThreadHooks.java
+index 431eea800613..d9f651878096 100644
+--- a/core/java/android/app/ActivityThreadHooks.java
++++ b/core/java/android/app/ActivityThreadHooks.java
+@@ -4,6 +4,7 @@ import android.annotation.Nullable;
+ import android.content.Context;
+ import android.content.pm.GosPackageState;
+ import android.content.pm.SrtPermissions;
++import android.location.HookedLocationManager;
+ import android.os.Bundle;
+ import android.os.Process;
+ import android.util.Log;
+@@ -34,6 +35,8 @@ class ActivityThreadHooks {
+ 
+         SrtPermissions.setFlags(flags[AppBindArgs.FLAGS_IDX_SPECIAL_RUNTIME_PERMISSIONS]);
+ 
++        HookedLocationManager.setFlags(flags[AppBindArgs.FLAGS_IDX_HOOKED_LOCATION_MANAGER]);
++
+         return args;
+     }
+ 
+diff --git a/core/java/android/app/AppBindArgs.java b/core/java/android/app/AppBindArgs.java
+index 4eb2c18a73dd..68afdd7b54fa 100644
+--- a/core/java/android/app/AppBindArgs.java
++++ b/core/java/android/app/AppBindArgs.java
+@@ -6,6 +6,7 @@ public interface AppBindArgs {
+     String KEY_FLAGS_ARRAY = "flagsArr";
+ 
+     int FLAGS_IDX_SPECIAL_RUNTIME_PERMISSIONS = 0;
++    int FLAGS_IDX_HOOKED_LOCATION_MANAGER = 1;
+ 
+     int FLAGS_ARRAY_LEN = 10;
+ }
+diff --git a/core/java/android/app/SystemServiceRegistry.java b/core/java/android/app/SystemServiceRegistry.java
+index 09f37d3f4349..fc48c9bce61f 100644
+--- a/core/java/android/app/SystemServiceRegistry.java
++++ b/core/java/android/app/SystemServiceRegistry.java
+@@ -155,6 +155,7 @@ import android.hardware.usb.IUsbManager;
+ import android.hardware.usb.UsbManager;
+ import android.health.connect.HealthServicesInitializer;
+ import android.location.CountryDetector;
++import android.location.HookedLocationManager;
+ import android.location.ICountryDetector;
+ import android.location.ILocationManager;
+ import android.location.LocationManager;
+@@ -711,6 +712,9 @@ public final class SystemServiceRegistry {
+             @Override
+             public LocationManager createService(ContextImpl ctx) throws ServiceNotFoundException {
+                 IBinder b = ServiceManager.getServiceOrThrow(Context.LOCATION_SERVICE);
++                if (HookedLocationManager.isEnabled()) {
++                    return new HookedLocationManager(ctx, ILocationManager.Stub.asInterface(b));
++                }
+                 return new LocationManager(ctx, ILocationManager.Stub.asInterface(b));
+             }});
+ 
+diff --git a/location/java/android/location/HookedLocationManager.java b/location/java/android/location/HookedLocationManager.java
+new file mode 100644
+index 000000000000..bc6f04a89607
+--- /dev/null
++++ b/location/java/android/location/HookedLocationManager.java
+@@ -0,0 +1,132 @@
++package android.location;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.PendingIntent;
++import android.content.Context;
++import android.content.pm.GosPackageState;
++import android.location.provider.ProviderProperties;
++import android.os.CancellationSignal;
++
++import java.util.List;
++import java.util.Set;
++import java.util.concurrent.Executor;
++import java.util.function.Consumer;
++
++/** @hide */
++public class HookedLocationManager extends LocationManager {
++
++    private static final int FLAG_ENABLE_PROVIDER_TRANSLATION = 1;
++
++    private static int flags;
++
++    public static int getFlags(GosPackageState gosPs, boolean isUserApp) {
++        if (isUserApp) {
++            // see comment in translateProvider()
++            return FLAG_ENABLE_PROVIDER_TRANSLATION;
++        } else {
++            return 0;
++        }
++    }
++
++    public static void setFlags(int v) {
++        flags = v;
++    }
++
++    public static boolean isEnabled() {
++        return flags != 0;
++    }
++
++    public HookedLocationManager(@NonNull Context context, @NonNull ILocationManager service) {
++        super(context, service);
++    }
++
++    private String translateProvider(String provider) {
++        if ((flags & FLAG_ENABLE_PROVIDER_TRANSLATION) == 0) {
++            return provider;
++        }
++
++        // There are apps that try to use NETWORK_PROVIDER even when it's not present in the list
++        // returned by getAllProviders(), which leads to a crash.
++        // As a workaround, redirect NETWORK_PROVIDER calls to an available provider
++        if (NETWORK_PROVIDER.equals(provider)) {
++            // getAllProviders() list is not guaranteed to be static, don't cache it
++            List<String> allProviders = getAllProviders();
++            if (allProviders.contains(NETWORK_PROVIDER)) {
++                return NETWORK_PROVIDER;
++            }
++            if (allProviders.contains(GPS_PROVIDER)) {
++                return GPS_PROVIDER;
++            }
++            if (allProviders.contains(FUSED_PROVIDER)) {
++                return FUSED_PROVIDER;
++            }
++            // PASSIVE_PROVIDER is always present
++            return PASSIVE_PROVIDER;
++        }
++        return provider;
++    }
++
++    @Override
++    public boolean isProviderEnabled(@NonNull String provider) {
++        provider = translateProvider(provider);
++
++        return super.isProviderEnabled(provider);
++    }
++
++    @Nullable
++    @Override
++    public ProviderProperties getProviderProperties(@NonNull String provider) {
++        provider = translateProvider(provider);
++
++        return super.getProviderProperties(provider);
++    }
++
++    @Nullable
++    @Override
++    public Location getLastKnownLocation(@NonNull String provider,
++                                         @NonNull LastLocationRequest lastLocationRequest) {
++        provider = translateProvider(provider);
++
++        return super.getLastKnownLocation(provider, lastLocationRequest);
++    }
++
++    @Override
++    public void getCurrentLocation(@NonNull String provider, @NonNull LocationRequest locationRequest,
++                                   @Nullable CancellationSignal cancellationSignal,
++                                   @NonNull Executor executor, @NonNull Consumer<Location> consumer) {
++        provider = translateProvider(provider);
++
++        super.getCurrentLocation(provider, locationRequest, cancellationSignal, executor, consumer);
++    }
++
++    @Override
++    public void requestLocationUpdates(@NonNull String provider, @NonNull LocationRequest locationRequest,
++                                       @NonNull Executor executor, @NonNull LocationListener listener) {
++        provider = translateProvider(provider);
++
++        super.requestLocationUpdates(provider, locationRequest, executor, listener);
++    }
++
++    @Override
++    public void requestLocationUpdates(@NonNull String provider, @NonNull LocationRequest locationRequest,
++                                       @NonNull PendingIntent pendingIntent) {
++        provider = translateProvider(provider);
++
++        super.requestLocationUpdates(provider, locationRequest, pendingIntent);
++    }
++
++    @Override
++    public void requestFlush(@NonNull String provider, @NonNull LocationListener listener, int requestCode) {
++        provider = translateProvider(provider);
++
++        super.requestFlush(provider, listener, requestCode);
++    }
++
++    @Override
++    public void requestFlush(@NonNull String provider, @NonNull PendingIntent pendingIntent, int requestCode) {
++        provider = translateProvider(provider);
++
++        super.requestFlush(provider, pendingIntent, requestCode);
++    }
++}
+diff --git a/services/core/java/com/android/server/ext/PackageManagerHooks.java b/services/core/java/com/android/server/ext/PackageManagerHooks.java
+index 9a750d4be31c..f862c8bcb52d 100644
+--- a/services/core/java/com/android/server/ext/PackageManagerHooks.java
++++ b/services/core/java/com/android/server/ext/PackageManagerHooks.java
+@@ -7,6 +7,7 @@ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.GosPackageState;
+ import android.content.pm.PackageManagerInternal;
++import android.location.HookedLocationManager;
+ import android.os.Bundle;
+ import android.os.UserHandle;
+ import android.util.ArraySet;
+@@ -85,6 +86,8 @@ public class PackageManagerHooks {
+         int[] flagsArr = new int[AppBindArgs.FLAGS_ARRAY_LEN];
+         flagsArr[AppBindArgs.FLAGS_IDX_SPECIAL_RUNTIME_PERMISSIONS] =
+                 SpecialRuntimePermUtils.getFlags(pkg, pkgState, userId);
++        flagsArr[AppBindArgs.FLAGS_IDX_HOOKED_LOCATION_MANAGER] =
++                HookedLocationManager.getFlags(gosPs, isUserApp);
+ 
+         var b = new Bundle();
+         b.putParcelable(AppBindArgs.KEY_GOS_PACKAGE_STATE, gosPs);

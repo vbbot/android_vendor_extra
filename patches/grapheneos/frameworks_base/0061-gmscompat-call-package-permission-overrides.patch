@@ -1,0 +1,109 @@
+From 22a608c0ff26982ce185c44557a374cf3975432f Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Thu, 10 Dec 2026 12:30:35 +0000
+Subject: [PATCH] gmscompat: call package permission overrides
+
+PackageHooks.overridePermissionState was defined but never called, so the
+AndroidAutoHooks MANAGE_USB grant and the GmsCoreHooks privileged permission
+overrides were dead code.
+
+Call the hooks from PermissionManagerService.checkPermission and
+checkUidPermission, and make NO_PERMISSION_OVERRIDE public so the service can
+distinguish "no override" from a grant or deny.
+
+This fixes the wired Android Auto path that fails with
+NO_MANAGE_USB_PERMISSION_ERROR(22) because Gearhead MANAGE_USB check never
+sees the hook.
+
+Change-Id: I402b17d2144d47314d3cb521c6d378e8b769f68d
+---
+ .../android/server/pm/ext/PackageHooks.java   |  2 +-
+ .../permission/PermissionManagerService.java  | 36 +++++++++++++++++++
+ 2 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/ext/PackageHooks.java b/services/core/java/com/android/server/pm/ext/PackageHooks.java
+index 5f42cfad0260..9ccca41abd06 100644
+--- a/services/core/java/com/android/server/pm/ext/PackageHooks.java
++++ b/services/core/java/com/android/server/pm/ext/PackageHooks.java
+@@ -17,7 +17,7 @@ public class PackageHooks {
+         return hooks == DEFAULT;
+     }
+ 
+-    protected static final int NO_PERMISSION_OVERRIDE = -8;
++    public static final int NO_PERMISSION_OVERRIDE = -8;
+     public static final int PERMISSION_OVERRIDE_GRANT = PackageManager.PERMISSION_GRANTED;
+     public static final int PERMISSION_OVERRIDE_REVOKE = PackageManager.PERMISSION_DENIED;
+ 
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+index e1490f5e7bf3..9026ba88460c 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -85,8 +85,12 @@ import com.android.server.pm.PackageMetrics;
+ import com.android.server.pm.UserManagerService;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal.CheckPermissionDelegate;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal.HotwordDetectionServiceProvider;
++import com.android.server.pm.ext.PackageExt;
++import com.android.server.pm.ext.PackageHooks;
++import com.android.server.pm.ext.PackageHooksRegistry;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageState;
++import com.android.server.pm.pkg.PackageStateInternal;
+ 
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+@@ -230,6 +234,11 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             return PackageManager.PERMISSION_DENIED;
+         }
+ 
++        final int override = checkPermissionHooks(packageName, permissionName, userId);
++        if (override != PackageHooks.NO_PERMISSION_OVERRIDE) {
++            return override;
++        }
++
+         final CheckPermissionDelegate checkPermissionDelegate;
+         synchronized (mLock) {
+             checkPermissionDelegate = mCheckPermissionDelegate;
+@@ -251,6 +260,17 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+             return PackageManager.PERMISSION_DENIED;
+         }
+ 
++        final int userId = UserHandle.getUserId(uid);
++        final String[] packageNames = mContext.getPackageManager().getPackagesForUid(uid);
++        if (packageNames != null) {
++            for (String packageName : packageNames) {
++                final int override = checkPermissionHooks(packageName, permissionName, userId);
++                if (override != PackageHooks.NO_PERMISSION_OVERRIDE) {
++                    return override;
++                }
++            }
++        }
++
+         String persistentDeviceId = getPersistentDeviceId(deviceId);
+ 
+         final CheckPermissionDelegate checkPermissionDelegate;
+@@ -265,6 +285,22 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+                 persistentDeviceId, mPermissionManagerServiceImpl::checkUidPermission);
+     }
+ 
++    private int checkPermissionHooks(@NonNull String packageName, @NonNull String permissionName,
++            @UserIdInt int userId) {
++        final PackageStateInternal packageState =
++                mPackageManagerInt.getPackageStateInternal(packageName);
++        if (packageState == null) {
++            return PackageHooks.NO_PERMISSION_OVERRIDE;
++        }
++        final AndroidPackage pkg = packageState.getPkg();
++        if (pkg == null) {
++            return PackageHooks.NO_PERMISSION_OVERRIDE;
++        }
++        final int packageId = PackageExt.get(pkg).getPackageId();
++        final PackageHooks hooks = PackageHooksRegistry.getHooks(packageId);
++        return hooks.overridePermissionState(permissionName, userId);
++    }
++
+     @Override
+     @Context.PermissionRequestState
+     public int getPermissionRequestState(@NonNull String packageName,
+-- 
+2.43.0
+

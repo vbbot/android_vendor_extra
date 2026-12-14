@@ -1,8 +1,7 @@
-From 93aff4b423a286fcf1189a9f9f99c5b4ccf89332 Mon Sep 17 00:00:00 2001
+From 13e23a5d761c53d06c7f1870ec49db7ad4b719e6 Mon Sep 17 00:00:00 2001
 From: jhenrique09 <jhsv09@gmail.com>
 Date: Sat, 12 Feb 2022 17:46:32 -0300
-Subject: [PATCH 07/12] KeyguardBouncer: Don't delay showing if face auth
- running
+Subject: [PATCH 7/8] KeyguardBouncer: Don't delay showing if face auth running
 
 [someone5678] Forward port to A13 QPR3
 
@@ -12,7 +11,7 @@ Change-Id: I1897aa22a9c29627b2f03e14f093151453df7be4
  1 file changed, 1 insertion(+), 9 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/PrimaryBouncerInteractor.kt b/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/PrimaryBouncerInteractor.kt
-index 86903ca1b765..4c634f22ea07 100644
+index 86903ca1..4c634f22 100644
 --- a/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/PrimaryBouncerInteractor.kt
 +++ b/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/PrimaryBouncerInteractor.kt
 @@ -79,9 +79,6 @@ constructor(
@@ -40,5 +39,5 @@ index 86903ca1b765..4c634f22ea07 100644
              primaryBouncerCallbackInteractor.dispatchStartingToShow()
              return true
 -- 
-2.53.0
+2.56.1
 

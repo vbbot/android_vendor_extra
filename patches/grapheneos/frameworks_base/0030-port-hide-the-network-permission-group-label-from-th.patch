@@ -1,0 +1,41 @@
+From bce3fade134b2bd2e45df8058aa85e6743f99edd Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Mon, 7 Dec 2026 18:49:07 +0000
+Subject: [PATCH 30/59] port: hide the network permission-group label from the
+ API
+
+The public-ext merge dropped the @hide comment in front of permgrouplab_network,
+which made it public API and failed checkapi. Restore it (as upstream has it)
+and drop the now-obsolete lint baseline entry.
+
+Change-Id: I4b149b029617c391a460cc2c10f03e84a3f1ba5d
+---
+ core/api/lint-baseline.txt         | 2 --
+ core/res/res/values/public-ext.xml | 1 +
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/core/api/lint-baseline.txt b/core/api/lint-baseline.txt
+index 0944bc215b63..554b1c0eac0d 100644
+--- a/core/api/lint-baseline.txt
++++ b/core/api/lint-baseline.txt
+@@ -1253,8 +1253,6 @@ UnflaggedApi: android.R.dimen#system_corner_radius_xlarge:
+     New API must be flagged with @FlaggedApi: field android.R.dimen.system_corner_radius_xlarge
+ UnflaggedApi: android.R.dimen#system_corner_radius_xsmall:
+     New API must be flagged with @FlaggedApi: field android.R.dimen.system_corner_radius_xsmall
+-UnflaggedApi: android.R.string#permgrouplab_network:
+-    New API must be flagged with @FlaggedApi: field android.R.string.permgrouplab_network
+ UnflaggedApi: android.accessibilityservice.AccessibilityService#OVERLAY_RESULT_INTERNAL_ERROR:
+     New API must be flagged with @FlaggedApi: field android.accessibilityservice.AccessibilityService.OVERLAY_RESULT_INTERNAL_ERROR
+ UnflaggedApi: android.accessibilityservice.AccessibilityService#OVERLAY_RESULT_INVALID:
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index 47d4f45231b6..2e3fc48317e2 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -33,6 +33,7 @@
+         <public name="missing_sensors_permission_title"/>
+         <!-- @hide -->
+         <public name="missing_sensors_permission_message"/>
++        <!-- @hide -->
+         <public name="permgrouplab_network"/>
+         <!-- @hide -->
+         <public name="permgroupdesc_network"/>

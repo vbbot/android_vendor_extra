@@ -1,0 +1,64 @@
+From c9bb0c9984afa1b13a998cf11fcb49bbbb97cd0b Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Wed, 9 Dec 2026 11:25:34 +0000
+Subject: [PATCH 6/6] port: make RadioButtonPickerFragment extensible for the
+ ext controllers
+
+Port the GrapheneOS hooks: make EXTRA_FOR_WORK protected and add
+addPrefsBeforeList/addPrefsAfterList, used by RadioButtonPickerFragment2
+for the Network location/Geocoder pickers.
+
+Change-Id: I0ceb868de36d2b6a76db6080edf4aef1db5b5eb6
+---
+ .../widget/RadioButtonPickerFragment.java       | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/settings/widget/RadioButtonPickerFragment.java b/src/com/android/settings/widget/RadioButtonPickerFragment.java
+index 9578efbb55d..4927e221609 100644
+--- a/src/com/android/settings/widget/RadioButtonPickerFragment.java
++++ b/src/com/android/settings/widget/RadioButtonPickerFragment.java
+@@ -62,8 +62,7 @@ public abstract class RadioButtonPickerFragment extends SettingsPreferenceFragme
+         SelectorWithWidgetPreference.OnClickListener {
+ 
+     @VisibleForTesting
+-    static final String EXTRA_FOR_WORK = "for_work";
+-
++    protected static final String EXTRA_FOR_WORK = "for_work";
+     private static final String TAG = "RadioButtonPckrFrgmt";
+     private static final String KEY_CATEGORY_PREFERENCE = "radio_button_picker_category";
+     @VisibleForTesting
+@@ -182,6 +181,12 @@ public abstract class RadioButtonPickerFragment extends SettingsPreferenceFragme
+         return new RestrictedSelectorWithWidgetPreference(getPrefContext());
+     }
+ 
++    protected void addPrefsBeforeList(PreferenceScreen screen) {
++        if (!mAppendStaticPreferences) {
++            addStaticPreferences(screen);
++        }
++    }
++
+     public void updateCandidates() {
+         mCandidates.clear();
+         final List<? extends CandidateInfo> candidateList = getCandidates();
+@@ -197,9 +202,7 @@ public abstract class RadioButtonPickerFragment extends SettingsPreferenceFragme
+         if (mIllustrationId != 0) {
+             addIllustration(screen);
+         }
+-        if (!mAppendStaticPreferences) {
+-            addStaticPreferences(screen);
+-        }
++        addPrefsBeforeList(screen);
+         PreferenceGroup radioButtonsGroup = screen;
+         if (mCategoryTitleId != 0) {
+             Context context = getPrefContext();
+@@ -235,6 +238,10 @@ public abstract class RadioButtonPickerFragment extends SettingsPreferenceFragme
+             }
+         }
+         mayCheckOnlyRadioButton();
++        addPrefsAfterList(screen);
++    }
++
++    protected void addPrefsAfterList(PreferenceScreen screen) {
+         if (mAppendStaticPreferences) {
+             addStaticPreferences(screen);
+         }

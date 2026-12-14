@@ -1,0 +1,50 @@
+From 398bdbd3f2b3d8ed878571ad5e041e0969c9af9b Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 19 May 2023 19:52:44 +0300
+Subject: [PATCH 15/59] don't run jobs that need connectivity in apps that lack
+ INTERNET perm
+
+Apps sometimes misbehave when INTERNET permission is revoked and a job that they scheduled with
+a connectivity constraint is executed.
+
+(cherry picked from commit c159462f7b2e7fa89f9a770656dd85fd41b9c5ee)
+---
+ .../server/job/controllers/JobStatus.java      | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/JobStatus.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/JobStatus.java
+index f94e859d25ac..69e024b91515 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/controllers/JobStatus.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/JobStatus.java
+@@ -42,6 +42,7 @@ import android.app.usage.UsageStatsManager;
+ import android.compat.annotation.ChangeId;
+ import android.content.ClipData;
+ import android.content.ComponentName;
++import android.content.Context;
+ import android.net.Network;
+ import android.net.NetworkRequest;
+ import android.net.Uri;
+@@ -2976,6 +2977,23 @@ public final class JobStatus {
+             return true;
+         }
+ 
++        if ((mRequiredConstraintsOfInterest & CONSTRAINT_CONNECTIVITY) != 0) {
++            if ((satisfiedConstraints & CONSTRAINT_CONNECTIVITY) != 0) {
++                var pmi = LocalServices.getService(
++                        com.android.server.pm.permission.PermissionManagerServiceInternal.class);
++
++                if (pmi.checkUidPermission(getSourceUid(), android.Manifest.permission.INTERNET, Context.DEVICE_ID_DEFAULT) !=
++                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
++                    if (DEBUG) {
++                        Slog.d(TAG, "skipping job " + getJobId() + " for " + getSourcePackageName()
++                                + " in user " + getSourceUserId() + ": it has CONSTRAINT_CONNECTIVITY, "
++                                + "but its UID doesn't have the INTERNET permission");
++                    }
++                    return false;
++                }
++            }
++        }
++
+         int sat = satisfiedConstraints;
+         if (overrideState == OVERRIDE_SOFT) {
+             // override: pretend all 'soft' requirements are satisfied

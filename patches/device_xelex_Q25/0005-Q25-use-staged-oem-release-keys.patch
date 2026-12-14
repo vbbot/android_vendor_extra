@@ -1,0 +1,32 @@
+From 1c7d89764a6100cfff1253fbefa613f10049c960 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Mon, 14 Dec 2026 07:02:55 +0000
+Subject: [PATCH] Q25: use the staged OEM release keys when present
+
+Change-Id: Ie4ac8b752292e8e5c3c8579a3cbdd7eed325eed8
+---
+ device.mk | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/device.mk b/device.mk
+index e229049..3a772ee 100644
+--- a/device.mk
++++ b/device.mk
+@@ -6,6 +6,14 @@
+ # Inherit from xelex mt6789-common
+ $(call inherit-product, device/xelex/mt6789-common/common.mk)
+ 
++# OEM release keys: sync_tools stages the hodafone key set under
++# vendor/lineage-priv/security. When present, use it as the default dev
++# certificate; config.mk then tags the build release-keys and the OTA and
++# otacerts use the OEM releasekey. Without the keys, the AOSP testkey stays.
++ifneq ($(wildcard vendor/lineage-priv/security/releasekey.pk8),)
++PRODUCT_DEFAULT_DEV_CERTIFICATE := vendor/lineage-priv/security/releasekey
++endif
++
+ # AAPT
+ PRODUCT_AAPT_CONFIG := normal
+ PRODUCT_AAPT_PREF_CONFIG := hdpi
+-- 
+2.56.1
+

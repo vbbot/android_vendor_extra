@@ -1,0 +1,113 @@
+From da135429fc4d30002ad7299cb96928b251c33fc5 Mon Sep 17 00:00:00 2001
+From: soupslurpr <92235850+soupslurpr@users.noreply.github.com>
+Date: Sun, 27 Jul 2025 01:50:02 -0700
+Subject: [PATCH 19/59] add Geocoder setting
+
+(cherry picked from commit 348d240bcc95725d81f43071c58469c6541b0547)
+Change-Id: I63f602f4b62bd234572155463150e082b6288cc4
+---
+ .../ext/settings/GeocoderSettings.java        | 17 +++++
+ core/java/android/provider/Settings.java      | 66 +++++++++++++++++++
+ 2 files changed, 83 insertions(+)
+ create mode 100644 core/java/android/ext/settings/GeocoderSettings.java
+
+diff --git a/core/java/android/ext/settings/GeocoderSettings.java b/core/java/android/ext/settings/GeocoderSettings.java
+new file mode 100644
+index 000000000000..969a38970e95
+--- /dev/null
++++ b/core/java/android/ext/settings/GeocoderSettings.java
+@@ -0,0 +1,17 @@
++package android.ext.settings;
++
++import android.provider.Settings;
++
++/** @hide */
++public class GeocoderSettings {
++
++    public static final int GEOCODER_DISABLED = 0;
++    public static final int GEOCODER_SERVER_OPENSTREETMAP = 1;
++    public static final int GEOCODER_SERVER_GRAPHENEOS = 2;
++
++    public static final IntSetting GEOCODER_SETTING = new IntSetting(
++            Setting.Scope.GLOBAL, Settings.Global.GEOCODER,
++            GEOCODER_DISABLED, // default
++            GEOCODER_SERVER_GRAPHENEOS, GEOCODER_SERVER_OPENSTREETMAP, GEOCODER_DISABLED // valid values
++    );
++}
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index dbe4cbf3ddea..dfd13bce40c0 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14357,6 +14357,72 @@ public final class Settings {
+         public static final String ALLOW_DISABLING_HARDENING_VIA_APP_COMPAT_CONFIG =
+                 "allow_automatic_pkg_hardening_config"; // historical name
+ 
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String AUTO_REBOOT_TIMEOUT = "settings_reboot_after_timeout";
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String GNSS_SUPL = "force_disable_supl"; // historical name
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String GNSS_PSDS_STANDARD = "psds_server"; // historical name
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String WIFI_AUTO_OFF = "wifi_off_timeout";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String BLUETOOTH_AUTO_OFF = "bluetooth_off_timeout";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String NFC_AUTO_OFF = "nfc_off_timeout";
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String REMOTE_KEY_PROVISIONING_SERVER = "attest_remote_provisioner_server";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String RESTRICT_MEMORY_DYN_CODE_LOADING_BY_DEFAULT = "restrict_memory_dyn_code_exec";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String RESTRICT_STORAGE_DYN_CODE_LOADING_BY_DEFAULT = "restrict_storage_dyn_code_exec";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String RESTRICT_WEBVIEW_DYN_CODE_LOADING_BY_DEFAULT = "restrict_webview_dyn_code_exec";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String FORCE_APP_MEMTAG_BY_DEFAULT = "force_app_memtag";
++
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS = "show_system_process_crash_notifs";
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String WIDEVINE_PROVISIONING_SERVER = "widevine_provisioner_server";
++
++        /** @hide */
++        @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String BATTERY_CHARGE_LIMIT = "battery_charge_limit";
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = {KnownSystemPackage.SETTINGS,
++                KnownSystemPackage.SETUP_WIZARD})
++        public static final String NETWORK_LOCATION = "network_location";
++
++        /** @hide */
++        @Protected(restrictReads = false, readWrite = {KnownSystemPackage.SETTINGS,
++                KnownSystemPackage.SETUP_WIZARD})
++        public static final String GEOCODER = "geocoder";
++
+         // ExtSettings END
+ 
+         // NOTE: If you add new settings here, be sure to add them to

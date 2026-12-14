@@ -1,0 +1,53 @@
+From 28cfa2c4c808de16cb5480475ed8e48ef463724c Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Mon, 7 Dec 2026 14:07:24 +0000
+Subject: [PATCH 22/59] port: add the GrapheneOS Protected settings annotation
+
+GrapheneOS marks restricted settings keys with a private @Protected annotation
+in Settings.java and refers to android.ext.KnownSystemPackage. The ported
+setting keys need both, so add the annotation definition and the missing
+import. The annotation's access enforcement is a separate feature and is not
+part of this port.
+
+Change-Id: Ica9a74ae1bddb7a140e04e0fad738d38ea97611a
+---
+ core/java/android/provider/Settings.java | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index dfd13bce40c0..5d88274b310d 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -64,6 +64,7 @@ import android.content.res.Resources;
+ import android.database.ContentObserver;
+ import android.database.Cursor;
+ import android.database.SQLException;
++import android.ext.KnownSystemPackage;
+ import android.location.ILocationManager;
+ import android.location.LocationManager;
+ import android.media.AudioManager;
+@@ -4311,6 +4312,24 @@ public final class Settings {
+         String redactedValue() default "";
+     }
+ 
++    // GrapheneOS: marks a setting whose reads and writes are limited to the listed
++    // system packages. The current port keeps the annotation so the setting keys
++    // match upstream; the access enforcement it feeds is a separate feature.
++    @Target({ ElementType.FIELD })
++    @Retention(RetentionPolicy.RUNTIME)
++    private @interface Protected {
++        // read() and readWrite() are required to be empty if immutableValue is non-empty
++        String immutableValue() default "";
++        // Ignored if immutableValue is non-empty
++        boolean restrictReads() default true;
++        // IDs of system packages that are allowed read-only access. Should be empty if
++        // immutableValue is non-empty or restrictReads is false.
++        @KnownSystemPackage.Enum int[] read() default {};
++        // IDs of system packages that are allowed read and write access. Should be empty if
++        // immutableValue is non-empty
++        @KnownSystemPackage.Enum int[] readWrite() default {};
++    }
++
+     private static <T extends NameValueTable> void getPublicSettingsForClass(
+             Class<T> callerClass, Set<String> allKeys, Set<String> readableKeys,
+             ArrayMap<String, Integer> keysWithMaxTargetSdk,

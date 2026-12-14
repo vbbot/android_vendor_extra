@@ -1,0 +1,55 @@
+From d30e7aec5c9657fde814ab0cad2a67e4c71396a1 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Wed, 9 Dec 2026 10:23:44 +0000
+Subject: [PATCH 59/59] port: add the GrapheneOS network location provider
+ settings
+
+Add NetworkLocationSettings and register app.grapheneos.networklocation in
+config_locationProviderPackageNames, which auto-grants the provider's
+location permissions.
+
+Change-Id: Ic4125a1a99e8f1931706c1be21b205782d2f4c21
+---
+ .../ext/settings/NetworkLocationSettings.java  | 18 ++++++++++++++++++
+ core/res/res/values/config.xml                 |  2 ++
+ 2 files changed, 20 insertions(+)
+ create mode 100644 core/java/android/ext/settings/NetworkLocationSettings.java
+
+diff --git a/core/java/android/ext/settings/NetworkLocationSettings.java b/core/java/android/ext/settings/NetworkLocationSettings.java
+new file mode 100644
+index 000000000000..80445c44d16e
+--- /dev/null
++++ b/core/java/android/ext/settings/NetworkLocationSettings.java
+@@ -0,0 +1,18 @@
++package android.ext.settings;
++
++import android.provider.Settings;
++
++/** @hide */
++public class NetworkLocationSettings {
++
++    public static final int NETWORK_LOCATION_DISABLED = 0;
++    public static final int NETWORK_LOCATION_APPLE = 1;
++    public static final int NETWORK_LOCATION_GRAPHENEOS_APPLE_PROXY = 2;
++    public static final int NETWORK_LOCATION_APPLE_CHINA = 3;
++
++    public static final IntSetting NETWORK_LOCATION_SETTING = new IntSetting(
++            Setting.Scope.GLOBAL, Settings.Global.NETWORK_LOCATION,
++            NETWORK_LOCATION_DISABLED, // default
++            NETWORK_LOCATION_APPLE_CHINA, NETWORK_LOCATION_GRAPHENEOS_APPLE_PROXY, NETWORK_LOCATION_APPLE, NETWORK_LOCATION_DISABLED // valid values
++    );
++}
+\ No newline at end of file
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index a19202ff1683..d35f88396969 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -2272,6 +2272,8 @@
+     <string-array name="config_locationProviderPackageNames" translatable="false">
+         <!-- The standard AOSP fused location provider -->
+         <item>com.android.location.fused</item>
++        <!-- The GrapheneOS network location provider -->
++        <item>app.grapheneos.networklocation</item>
+     </string-array>
+ 
+     <!-- Package name providing population density location support. -->

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Q25 BB10 <q25@localhost>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Q25: map Alt scancode 26 to ALT_LEFT
+
+The Q25 keyboard reports Alt as scancode 0x1a (26), but the generic AOSP
+keylayout maps key 26 to LEFT_BRACKET and key 56 to ALT_LEFT. The kcm
+already defines the Alt layer, so map 26 to ALT_LEFT. Fixes LineageOS
+issue #491; Alt+W should insert "1".
+
+Change-Id: I0000000000000000000000000000000000000000
+---
+ configs/keylayout/Q25_keyboard.kl | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/configs/keylayout/Q25_keyboard.kl
++++ b/configs/keylayout/Q25_keyboard.kl
+@@ -45,7 +45,7 @@
+ key 23    I
+ key 24    O
+ key 25    P
+-key 26    LEFT_BRACKET
++key 26    ALT_LEFT
+ key 27    RIGHT_BRACKET
+ key 28    ENTER
+ key 29    CTRL_LEFT
+-- 
+2.43.0

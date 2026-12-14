@@ -1,0 +1,297 @@
+From deab8df2a963e9efed46028dc8a4137ee6562f3b Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Mon, 7 Dec 2026 22:15:29 +0000
+Subject: [PATCH] libcore: add the GmsCompat hooks
+
+GmsCompatLib redirects Play services file access, class loading and flag
+parsing from inside the sandboxed process. Add the hooks it uses:
+Arrays.asListHook, File.lastModifiedHook, File.mkdirsFailedHook,
+IoBridge.openFdInterceptor and DelegateLastClassLoader's
+modifyClassLoaderPathHook, with their module-lib API entries.
+
+Ported from GrapheneOS platform_libcore 2026113000.
+
+Change-Id: I0dc2dea539d774aaa88063dabccbf2dc1bacd9b8
+---
+ api/module-lib-current.txt                    | 15 ++++++
+ .../system/DelegateLastClassLoader.java       | 37 ++++++++++---
+ luni/src/main/java/libcore/io/IoBridge.java   | 19 ++++++-
+ ojluni/src/main/java/java/io/File.java        | 54 +++++++++++++++----
+ ojluni/src/main/java/java/util/Arrays.java    |  8 +++
+ 5 files changed, 114 insertions(+), 19 deletions(-)
+
+diff --git a/api/module-lib-current.txt b/api/module-lib-current.txt
+index 7f3543d1ee3..d7882f9ce4f 100644
+--- a/api/module-lib-current.txt
++++ b/api/module-lib-current.txt
+@@ -226,6 +226,7 @@ package dalvik.system {
+   public final class DelegateLastClassLoader extends dalvik.system.PathClassLoader {
+     ctor public DelegateLastClassLoader(String, String, ClassLoader, ClassLoader[]);
+     ctor public DelegateLastClassLoader(String, String, ClassLoader, ClassLoader[], ClassLoader[]);
++    field public static java.util.function.BiFunction<String, Boolean, String> modifyClassLoaderPathHook;
+   }
+ 
+   public final class DexFile {
+@@ -410,6 +411,11 @@ package dalvik.system {
+ 
+ package java.io {
+ 
++  public class File implements Comparable<java.io.File> java.io.Serializable {
++    field public static java.util.function.ToLongFunction<java.io.File> lastModifiedHook;
++    field public static java.util.function.Consumer<java.io.File> mkdirsFailedHook;
++  }
++
+   public final class FileDescriptor {
+     method public int getInt$();
+     method public void setInt$(int);
+@@ -561,6 +567,10 @@ package java.text {
+ 
+ package java.util {
+ 
++  public final class Arrays {
++    field public static java.util.function.UnaryOperator<Object[]> asListHook;
++  }
++
+   public class LinkedHashMap<K, V> extends java.util.HashMap<K, V> implements java.util.Map<K, V> java.util.SequencedMap<K, V> {
+     method public java.util.Map.Entry<K, V> eldest();
+   }
+@@ -639,6 +649,11 @@ package libcore.io {
+     method @NonNull public static java.io.FileDescriptor open(@NonNull String, int) throws java.io.FileNotFoundException;
+     method public static int read(@NonNull java.io.FileDescriptor, @NonNull byte[], int, int) throws java.io.IOException;
+     method public static void write(@NonNull java.io.FileDescriptor, @NonNull byte[], int, int) throws java.io.IOException;
++    field @Nullable public static libcore.io.IoBridge.OpenFdInterceptor openFdInterceptor;
++  }
++
++  public static interface IoBridge.OpenFdInterceptor {
++    method @Nullable public java.io.FileDescriptor maybeInterceptOpenFd(@NonNull String, int) throws android.system.ErrnoException;
+   }
+ 
+   public final class IoUtils {
+diff --git a/dalvik/src/main/java/dalvik/system/DelegateLastClassLoader.java b/dalvik/src/main/java/dalvik/system/DelegateLastClassLoader.java
+index 2561af71e20..5b6acb0a648 100644
+--- a/dalvik/src/main/java/dalvik/system/DelegateLastClassLoader.java
++++ b/dalvik/src/main/java/dalvik/system/DelegateLastClassLoader.java
+@@ -16,18 +16,20 @@
+ 
+ package dalvik.system;
+ 
+-import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
+-
+ import android.annotation.SystemApi;
+-
+-import sun.misc.CompoundEnumeration;
+-
++import libcore.util.NonNull;
++import libcore.util.Nullable;
+ import java.io.IOException;
+ import java.net.URL;
+ import java.util.Enumeration;
++import java.util.function.BiFunction;
++import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
++import sun.misc.CompoundEnumeration;
++
++
++
++
+ 
+-import libcore.util.NonNull;
+-import libcore.util.Nullable;
+ 
+ /**
+  * A {@code ClassLoader} implementation that implements a <b>delegate last</b> lookup policy.
+@@ -43,6 +45,13 @@ import libcore.util.Nullable;
+  */
+ public final class DelegateLastClassLoader extends PathClassLoader {
+ 
++    /**
++     * Pre-constructor librarySearchPath hook for GmsCompat
++     * @hide
++     */
++    @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
++    public static BiFunction<String, Boolean, String> modifyClassLoaderPathHook;
++
+     /**
+      * Whether resource loading delegates to the parent class loader. True by default.
+      */
+@@ -103,7 +112,10 @@ public final class DelegateLastClassLoader extends PathClassLoader {
+ 
+     public DelegateLastClassLoader(@NonNull String dexPath, @Nullable String librarySearchPath,
+             @Nullable ClassLoader parent, boolean delegateResourceLoading) {
+-        super(dexPath, librarySearchPath, parent);
++        super(
++            maybeModifyClassLoaderPath(dexPath, Boolean.FALSE),
++            maybeModifyClassLoaderPath(librarySearchPath, Boolean.TRUE),
++            parent);
+         this.delegateResourceLoading = delegateResourceLoading;
+     }
+ 
+@@ -177,6 +189,15 @@ public final class DelegateLastClassLoader extends PathClassLoader {
+         this.delegateResourceLoading = true;
+     }
+ 
++    private static String maybeModifyClassLoaderPath(String path, Boolean nativeLibsPath) {
++        BiFunction<String, Boolean, String> hook = modifyClassLoaderPathHook;
++        return hook == null ?
++                path :
++                // replace file paths of GMS Dynamite modules with "/gmscompat_fd_%d" file descriptor
++                // references
++                hook.apply(path, nativeLibsPath);
++    }
++
+     @Override
+     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+         // First, check whether the class has already been loaded. Return it if that's the
+diff --git a/luni/src/main/java/libcore/io/IoBridge.java b/luni/src/main/java/libcore/io/IoBridge.java
+index 541e187671d..6b2df9c323f 100644
+--- a/luni/src/main/java/libcore/io/IoBridge.java
++++ b/luni/src/main/java/libcore/io/IoBridge.java
+@@ -535,6 +535,17 @@ public final class IoBridge {
+         }
+     }
+ 
++    /** @hide */
++    @SystemApi(client = MODULE_LIBRARIES)
++    public interface OpenFdInterceptor {
++        @Nullable FileDescriptor maybeInterceptOpenFd(@NonNull String path, int flags) throws ErrnoException;
++    }
++
++    /** @hide */
++    @Nullable
++    @SystemApi(client = MODULE_LIBRARIES)
++    public static OpenFdInterceptor openFdInterceptor;
++
+     /**
+      * Wrapper for {@link Os#open(String, int, int)} that behaves similar to {@link java.io.File}.
+      * When a {@link java.io.File} is opened and there is an error, it throws
+@@ -557,7 +568,13 @@ public final class IoBridge {
+     public static @NonNull FileDescriptor open(@NonNull String path, int flags) throws FileNotFoundException {
+         FileDescriptor fd = null;
+         try {
+-            fd = Libcore.os.open(path, flags, 0666);
++            OpenFdInterceptor interceptor = openFdInterceptor;
++            if (interceptor != null) {
++                fd = interceptor.maybeInterceptOpenFd(path, flags);
++            }
++            if (fd == null) {
++                fd = Libcore.os.open(path, flags, 0666);
++            }
+             // Posix open(2) fails with EISDIR only if you ask for write permission.
+             // Java disallows reading directories too.f
+             if (S_ISDIR(Libcore.os.fstat(fd).st_mode)) {
+diff --git a/ojluni/src/main/java/java/io/File.java b/ojluni/src/main/java/java/io/File.java
+index 3b921a34fdc..d212260b086 100644
+--- a/ojluni/src/main/java/java/io/File.java
++++ b/ojluni/src/main/java/java/io/File.java
+@@ -26,22 +26,28 @@
+ 
+ package java.io;
+ 
++import android.annotation.SystemApi;
+ import android.compat.annotation.ChangeId;
+ import android.compat.annotation.EnabledSince;
+-
+ import dalvik.annotation.compat.VersionCodes;
+-
+-import java.net.URI;
+-import java.net.URL;
+ import java.net.MalformedURLException;
++import java.net.URI;
+ import java.net.URISyntaxException;
+-import java.util.List;
+-import java.util.ArrayList;
+-import java.security.AccessController;
+-import java.nio.file.Path;
++import java.net.URL;
+ import java.nio.file.FileSystems;
++import java.nio.file.Path;
++import java.security.AccessController;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.Consumer;
++import java.util.function.ToLongFunction;
+ import sun.security.action.GetPropertyAction;
+ 
++
++
++
++
++
+ // Android-added: Info about UTF-8 usage in filenames.
+ /**
+  * An abstract representation of file and directory pathnames.
+@@ -166,6 +172,20 @@ public class File
+      */
+     private static final FileSystem fs = DefaultFileSystem.getFileSystem();
+ 
++    /**
++     * File#lastModified() hook for GmsCompat
++     * @hide
++     */
++    @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
++    public static ToLongFunction<File> lastModifiedHook;
++
++    /**
++     * File#mkdirs() hook for GmsCompat
++     * @hide
++     */
++    @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
++    public static Consumer<File> mkdirsFailedHook;
++
+     /**
+      * This abstract pathname's normalized pathname string. A normalized
+      * pathname string uses the default name-separator character and does not
+@@ -950,7 +970,14 @@ public class File
+         if (isInvalid()) {
+             return 0L;
+         }
+-        return fs.getLastModifiedTime(this);
++        long res = fs.getLastModifiedTime(this);
++        if (res == 0L) {
++            ToLongFunction<File> hook = lastModifiedHook;
++            if (hook != null) {
++                res = hook.applyAsLong(this);
++            }
++        }
++        return res;
+     }
+ 
+     /**
+@@ -1374,8 +1401,15 @@ public class File
+         }
+ 
+         File parent = canonFile.getParentFile();
+-        return (parent != null && (parent.mkdirs() || parent.exists()) &&
++        boolean res = (parent != null && (parent.mkdirs() || parent.exists()) &&
+                 canonFile.mkdir());
++        if (!res) {
++            Consumer<File> hook = mkdirsFailedHook;
++            if (hook != null) {
++                hook.accept(this);
++            }
++        }
++        return res;
+     }
+ 
+     // Android-changed: Replaced generic platform info with Android specific one.
+diff --git a/ojluni/src/main/java/java/util/Arrays.java b/ojluni/src/main/java/java/util/Arrays.java
+index aec04497f91..9e8df518d06 100644
+--- a/ojluni/src/main/java/java/util/Arrays.java
++++ b/ojluni/src/main/java/java/util/Arrays.java
+@@ -4962,9 +4962,17 @@ public final class Arrays {
+     @SafeVarargs
+     @SuppressWarnings("varargs")
+     public static <T> List<T> asList(T... a) {
++        java.util.function.UnaryOperator<Object[]> hook = asListHook;
++        if (hook != null) {
++            a = (T[]) hook.apply(a);
++        }
+         return new ArrayList<>(a);
+     }
+ 
++    /** @hide */
++    @android.annotation.SystemApi(client = android.annotation.SystemApi.Client.MODULE_LIBRARIES)
++    public static java.util.function.UnaryOperator<Object[]> asListHook;
++
+     /**
+      * Since Android 15 Arrays.asList(...).toArray()'s component type is {@link Object},
+      * not the underlying array's elements type. So the following code will throw

@@ -1,0 +1,279 @@
+From ca691ec24a2dab1c7ba4ea73e64d7f3730be5eac Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 4 Oct 2022 18:02:35 +0300
+Subject: [PATCH 23/59] notify the user when sensors access is denied by
+ OTHER_SENSORS perm
+
+Notification is not shown if OTHER_SENSORS was explicitly denied by the user.
+
+(cherry picked from commit 814d776c8bb317e0cb4d7b3218191f8150a064a6)
+Change-Id: I17cb3774d454ff58b527dd661053884910c27f2c
+---
+ .../SystemNotificationChannels.java           |   5 +
+ core/res/res/values/public-ext.xml            |   7 +
+ core/res/res/values/strings.xml               |   9 +
+ proto/src/system_messages.proto               |   5 +
+ ...gSpecialRuntimePermissionNotification.java | 164 ++++++++++++++++++
+ .../server/pm/PackageManagerNative.java       |   9 +
+ 6 files changed, 199 insertions(+)
+ create mode 100644 services/core/java/com/android/server/ext/MissingSpecialRuntimePermissionNotification.java
+
+diff --git a/core/java/com/android/internal/notification/SystemNotificationChannels.java b/core/java/com/android/internal/notification/SystemNotificationChannels.java
+index 3d77b0c6875a..f67c40cf46d2 100644
+--- a/core/java/com/android/internal/notification/SystemNotificationChannels.java
++++ b/core/java/com/android/internal/notification/SystemNotificationChannels.java
+@@ -282,7 +282,12 @@ public class SystemNotificationChannels {
+ 
+     private SystemNotificationChannels() {}
+ 
++    public static final String MISSING_PERMISSION = "MISSING_PERMISSION";
++
+     private static void extraChannels(Context ctx, List<NotificationChannel> dest) {
++        channel(ctx, MISSING_PERMISSION,
++                    R.string.notification_channel_missing_permission,
++                    NotificationManager.IMPORTANCE_HIGH, true, dest);
+     }
+ 
+     private static NotificationChannel channel(Context ctx, String id, int nameRes, int importance, boolean silent, List<NotificationChannel> dest) {
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index 6a4852ec0825..47d4f45231b6 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -26,6 +26,13 @@
+         <!-- @hide -->
+         <public name="permdesc_otherSensors"/>
+         <!-- @hide -->
++        <public name="notification_action_dont_show_again"/>
++        <!-- @hide -->
++        <public name="notification_channel_missing_permission"/>
++        <!-- @hide -->
++        <public name="missing_sensors_permission_title"/>
++        <!-- @hide -->
++        <public name="missing_sensors_permission_message"/>
+         <public name="permgrouplab_network"/>
+         <!-- @hide -->
+         <public name="permgroupdesc_network"/>
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 113d0ded0408..511042d3ebc9 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -7302,6 +7302,15 @@
+     <!-- Fingerprint failed rate too high notification msg -->
+     <string name="fingerprint_frr_notification_msg">Tap to review tips to improve your unlocking experience</string>
+ 
++
++    <string name="notification_action_dont_show_again">Don’t show again</string>
++    <java-symbol type="string" name="notification_action_dont_show_again" />
++    <string name="notification_channel_missing_permission">Missing permission</string>
++    <java-symbol type="string" name="notification_channel_missing_permission" />
++    <string name="missing_sensors_permission_title">%1$s tried to access sensors</string>
++    <java-symbol type="string" name="missing_sensors_permission_title" />
++    <string name="missing_sensors_permission_message">Tap to ask for permission.</string>
++    <java-symbol type="string" name="missing_sensors_permission_message" />
+     <!-- Label describing no blinking for Settings.Secure.ACCESSIBILITY_TEXT_CURSOR_BLINK_INTERVAL_MS. -->
+     <string name="no_blink_accessibility_text_cursor_blink_label">Don\'t blink</string>
+ 
+diff --git a/proto/src/system_messages.proto b/proto/src/system_messages.proto
+index 1a8ae674b897..9f6ddb02ac28 100644
+--- a/proto/src/system_messages.proto
++++ b/proto/src/system_messages.proto
+@@ -318,6 +318,11 @@ message SystemMessage {
+     // Package: android
+     NOTE_WRONG_HSUM_STATUS = 77;
+ 
++
++    // See com.android.server.ext.MissingSpecialRuntimePermissionNotification
++    // Package: android
++    NOTE_MISSING_PERMISSION_OTHER_SENSORS = 500;
++
+     // ADD_NEW_IDS_ABOVE_THIS_LINE
+     // Legacy IDs with arbitrary values appear below
+     // Legacy IDs existed as stable non-conflicting constants prior to the O release
+diff --git a/services/core/java/com/android/server/ext/MissingSpecialRuntimePermissionNotification.java b/services/core/java/com/android/server/ext/MissingSpecialRuntimePermissionNotification.java
+new file mode 100644
+index 000000000000..32057dcc7e6e
+--- /dev/null
++++ b/services/core/java/com/android/server/ext/MissingSpecialRuntimePermissionNotification.java
+@@ -0,0 +1,164 @@
++/*
++ * Copyright (C) 2022 GrapheneOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.ext;
++
++import android.Manifest;
++import android.app.Notification;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
++import android.os.Bundle;
++import android.os.Process;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.permission.PermissionManager;
++import android.util.ArrayMap;
++import android.util.Slog;
++import android.util.SparseLongArray;
++
++import com.android.internal.R;
++import com.android.internal.messages.nano.SystemMessageProto.SystemMessage;
++import com.android.internal.notification.SystemNotificationChannels;
++import com.android.server.LocalServices;
++
++import java.util.UUID;
++
++import static com.android.server.ext.SseUtils.addNotifAction;
++
++public class MissingSpecialRuntimePermissionNotification {
++    private static final String TAG = "SrPermissionNotif";
++
++    private static final ArrayMap<String, SparseLongArray> lastShownTracker = new ArrayMap<>();
++
++    public static void maybeShow(Context ctx, String permissionName, int uid, String packageName) {
++        final long timestamp = SystemClock.uptimeMillis();
++
++        synchronized (lastShownTracker) {
++            SparseLongArray uids = lastShownTracker.get(permissionName);
++            if (uids == null) {
++                uids = new SparseLongArray();
++                lastShownTracker.put(permissionName, uids);
++            } else {
++                long prevTs = uids.get(uid, 0);
++
++                if (prevTs != 0 && (timestamp - prevTs) < 30_000L) {
++                    // don't spam notifications for the same app and the same permission
++                    return;
++                }
++
++                uids.put(uid, timestamp);
++            }
++        }
++
++        final UserHandle user = UserHandle.of(UserHandle.getUserId(uid));
++
++        var permManager = ctx.getSystemService(PermissionManager.class);
++
++        if (permManager == null) {
++            // might happen during bootup
++            Slog.e(TAG, "PermissionManager is null");
++            return;
++        }
++
++        final int permFlags = permManager.getPermissionFlags(packageName, permissionName, user);
++
++        if ((permFlags & PackageManager.FLAG_PERMISSION_USER_SET) != 0) {
++            return;
++        }
++
++        var nb = new Notification.Builder(ctx, SystemNotificationChannels.MISSING_PERMISSION);
++        nb.setSmallIcon(R.drawable.stat_sys_warning);
++
++        CharSequence appLabel = null;
++        {
++            ApplicationInfo appInfo = LocalServices.getService(PackageManagerInternal.class)
++                    .getApplicationInfo(packageName, 0, Process.SYSTEM_UID, user.getIdentifier());
++            if (appInfo != null) {
++                appLabel = appInfo.loadLabel(ctx.getPackageManager());
++            } else if (uid < Process.FIRST_APPLICATION_UID) {
++                appLabel = packageName;
++            }
++            if (appLabel == null) {
++                Slog.d(TAG, "appLabel is null; uid: " + uid + ", pkg: " + packageName
++                        + ", perm: " + permissionName);
++                return;
++            }
++        }
++        nb.setContentTitle(ctx.getString(R.string.missing_sensors_permission_title, appLabel));
++
++        nb.setContentText(ctx.getString(notifTextForPermission(permissionName)));
++        {
++            Intent intent = ctx.getPackageManager().buildRequestPermissionsIntent(new String[] { permissionName });
++            intent.setAction(PackageManager.ACTION_REQUEST_PERMISSIONS_FOR_OTHER);
++            intent.putExtra(Intent.EXTRA_PACKAGE_NAME, packageName);
++            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++            intent.setIdentifier(UUID.randomUUID().toString());
++
++            var pi = PendingIntent.getActivityAsUser(ctx, 0, intent,
++                    PendingIntent.FLAG_IMMUTABLE, null, user);
++            nb.setContentIntent(pi);
++        }
++        nb.setAutoCancel(true);
++
++        var args = new Bundle();
++        args.putString(Intent.EXTRA_PACKAGE_NAME, packageName);
++        args.putString(Intent.EXTRA_PERMISSION_NAME, permissionName);
++        args.putParcelable(Intent.EXTRA_USER, user);
++
++        PendingIntent dontShowAgainPi = IntentReceiver.getPendingIntent(NotifActionReceiver.class,
++                NotifActionReceiver::new, args, ctx);
++
++        addNotifAction(ctx, dontShowAgainPi, R.string.notification_action_dont_show_again, nb);
++
++        var notifManager = ctx.getSystemService(NotificationManager.class);
++        if (notifManager == null) {
++            // might happen during bootup
++            Slog.e(TAG, "NotificationManager is null");
++            return;
++        }
++
++        notifManager.notifyAsUser(null, notifIdForPermission(permissionName), nb.build(), user);
++    }
++
++    static class NotifActionReceiver extends IntentReceiver {
++        @Override
++        public void onReceive(Context ctx, Bundle args) {
++            String packageName = args.getString(Intent.EXTRA_PACKAGE_NAME);
++            String permissionName = args.getString(Intent.EXTRA_PERMISSION_NAME);
++            var user = args.getParcelable(Intent.EXTRA_USER, UserHandle.class);
++
++            final int flag = PackageManager.FLAG_PERMISSION_USER_SET;
++
++            ctx.getSystemService(PermissionManager.class)
++                    .updatePermissionFlags(packageName, permissionName, flag, flag, user);
++
++            ctx.getSystemService(NotificationManager.class)
++                    .cancelAsUser(null, notifIdForPermission(permissionName), user);
++        }
++    }
++
++    private static int notifTextForPermission(String perm) {
++        switch (perm) {
++            case Manifest.permission.OTHER_SENSORS:
++                return R.string.missing_sensors_permission_message;
++            default:
++                throw new IllegalArgumentException();
++        }
++    }
++
++    private static int notifIdForPermission(String perm) {
++        switch (perm) {
++            case Manifest.permission.OTHER_SENSORS:
++                return SystemMessage.NOTE_MISSING_PERMISSION_OTHER_SENSORS;
++            default:
++                throw new IllegalArgumentException();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/PackageManagerNative.java b/services/core/java/com/android/server/pm/PackageManagerNative.java
+index da0790edaacd..1a16ddbe15da 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerNative.java
++++ b/services/core/java/com/android/server/pm/PackageManagerNative.java
+@@ -252,4 +252,13 @@ final class PackageManagerNative extends IPackageManagerNative.Stub {
+         return mPm.mInstallerService.getStagingManager().getStagedApexInfos().toArray(
+                 new StagedApexInfo[0]);
+     }
++
++    public void onDeniedSpecialRuntimePermissionOp(String permissionName, int uid, String packageName) {
++        if (Binder.getCallingUid() != android.os.Process.SYSTEM_UID) {
++            throw new SecurityException();
++        }
++
++        com.android.server.ext.MissingSpecialRuntimePermissionNotification
++                .maybeShow(mPm.getContext(), permissionName, uid, packageName);
++    }
+ }

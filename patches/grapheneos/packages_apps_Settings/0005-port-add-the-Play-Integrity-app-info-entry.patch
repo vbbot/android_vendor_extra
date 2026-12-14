@@ -1,0 +1,176 @@
+From a277a36dac16711c0057dde5f26a33c47ff233c7 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Wed, 9 Dec 2026 10:24:07 +0000
+Subject: [PATCH 5/6] port: add the Play Integrity app-info entry
+
+Add the SPA app-switch preference and the Play Integrity adapter, and show
+it in the app info Advanced category when the app has used the API.
+
+Change-Id: Ib769849327db9099ede55648ee327451c3d81abe
+---
+ .../applications/AppManagePlayIntegrityApi.kt | 28 ++++++++++
+ .../settings/applications/AswAdapter.kt       | 53 +++++++++++++++++++
+ .../spa/app/appinfo/AppInfoSettings.kt        |  1 +
+ .../settings/spa/app/appinfo/AswPreference.kt | 27 ++++++++++
+ 4 files changed, 109 insertions(+)
+ create mode 100644 src/com/android/settings/applications/AswAdapter.kt
+ create mode 100644 src/com/android/settings/spa/app/appinfo/AswPreference.kt
+
+diff --git a/src/com/android/settings/applications/AppManagePlayIntegrityApi.kt b/src/com/android/settings/applications/AppManagePlayIntegrityApi.kt
+index a39e5d5084d..8d97f04d77d 100644
+--- a/src/com/android/settings/applications/AppManagePlayIntegrityApi.kt
++++ b/src/com/android/settings/applications/AppManagePlayIntegrityApi.kt
+@@ -1,21 +1,49 @@
+ package com.android.settings.applications
+ 
+ import android.app.compat.gms.GmsUtils
++import android.content.Context
+ import android.content.Intent
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.GosPackageState
++import android.content.pm.GosPackageStateFlag
+ import android.content.pm.PackageManager.NameNotFoundException
+ import android.ext.PackageId
+ import android.ext.settings.app.AswBlockPlayIntegrityApi
+ import android.net.Uri
+ import android.os.Bundle
+ import androidx.appcompat.app.AlertDialog
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.platform.LocalContext
+ import androidx.preference.Preference
+ import androidx.preference.PreferenceScreen
+ import androidx.preference.SwitchPreferenceCompat
+ import com.android.settings.R
++import com.android.settings.spa.app.appinfo.AswPreference
++import com.android.settingslib.spaprivileged.model.app.userId
+ import com.android.settingslib.widget.FooterPreference
+ 
++object AswAdapterManagePlayIntegrityApi : AswAdapter<AswBlockPlayIntegrityApi>() {
++    override fun getAppSwitch() = AswBlockPlayIntegrityApi.I
++
++    override fun getAswTitle(ctx: Context) = ctx.getText(R.string.app_play_integrity_api)
++    override fun getOnTitle(ctx: Context) = ctx.getText(R.string.app_play_integrity_api_blocked)
++    override fun getOffTitle(ctx: Context) = ctx.getText(R.string.app_play_integrity_api_not_blocked)
++
++    override fun getDetailFragmentClass() = AppManagePlayIntegrityApiFragment::class
++
++    override fun shouldIncludeInAppListPage(app: ApplicationInfo, gosPs: GosPackageState): Boolean {
++        return gosPs.hasFlag(GosPackageStateFlag.PLAY_INTEGRITY_API_USED_AT_LEAST_ONCE)
++    }
++}
++
++@Composable
++fun AppManagePlayIntegrityApiPreference(app: ApplicationInfo) {
++    if (GosPackageState.get(app.packageName, app.userId)
++            .hasFlag(GosPackageStateFlag.PLAY_INTEGRITY_API_USED_AT_LEAST_ONCE)) {
++        AswPreference(LocalContext.current, app, AswAdapterManagePlayIntegrityApi)
++    }
++}
++
+ class AppManagePlayIntegrityApiFragment : AppInfoWithHeader() {
+     private lateinit var showUsageNotifsSwitch: SwitchPreferenceCompat
+     private lateinit var blockUsageAttemptsSwitch: SwitchPreferenceCompat
+diff --git a/src/com/android/settings/applications/AswAdapter.kt b/src/com/android/settings/applications/AswAdapter.kt
+new file mode 100644
+index 00000000000..06c2b6e08c4
+--- /dev/null
++++ b/src/com/android/settings/applications/AswAdapter.kt
+@@ -0,0 +1,53 @@
++package com.android.settings.applications
++
++import android.content.Context
++import android.content.pm.ApplicationInfo
++import android.content.pm.GosPackageState
++import android.ext.settings.app.AppSwitch
++import com.android.settings.R
++import com.android.settings.SettingsPreferenceFragment
++import com.android.settings.applications.appinfo.AppInfoDashboardFragment
++import com.android.settings.spa.app.appinfo.AppInfoSettingsProvider
++import com.android.settingslib.spaprivileged.model.app.userId
++import kotlin.reflect.KClass
++
++abstract class AswAdapter<T : AppSwitch> {
++    abstract fun getAppSwitch(): T
++
++    fun getPreferenceSummary(ctx: Context, appInfo: ApplicationInfo): CharSequence {
++        val asw = getAppSwitch()
++        val si = AppSwitch.StateInfo()
++        val userId = appInfo.userId
++        val isOn = asw.get(ctx, userId, appInfo, GosPackageState.get(appInfo.packageName, userId), si)
++        return if (si.isUsingDefaultValue) {
++            getDefaultTitle(ctx, isOn)
++        } else {
++            if (isOn) getOnTitle(ctx) else getOffTitle(ctx)
++        }
++    }
++
++    abstract fun getAswTitle(ctx: Context): CharSequence
++
++    fun getDefaultTitle(ctx: Context, isOn: Boolean): CharSequence {
++        return ctx.getString(R.string.aep_default,
++            if (isOn) getOnTitle(ctx) else getOffTitle(ctx)
++        )
++    }
++
++    open fun getOnTitle(ctx: Context): CharSequence = ctx.getText(R.string.aep_enabled)
++
++    open fun getOffTitle(ctx: Context): CharSequence = ctx.getText(R.string.aep_disabled)
++
++    abstract fun getDetailFragmentClass(): KClass<out SettingsPreferenceFragment>
++
++    fun openAppPage(context: Context, app: ApplicationInfo) {
++        AppInfoDashboardFragment.startAppInfoFragment(
++            getDetailFragmentClass().java,
++            app,
++            context,
++            AppInfoSettingsProvider.METRICS_CATEGORY,
++        )
++    }
++
++    open fun shouldIncludeInAppListPage(app: ApplicationInfo, gosPs: GosPackageState) = true
++}
+diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+index 2f447f504dd..396d2884cf2 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+@@ -203,6 +203,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+         }
+ 
+         Category(title = stringResource(R.string.advanced_apps)) {
++            com.android.settings.applications.AppManagePlayIntegrityApiPreference(app)
+             if (android.companion.virtualdevice.flags.Flags.computerControlAccess()) {
+                 ComputerControlAutomationAppListProvider.InfoPageEntryItem(app)
+             }
+diff --git a/src/com/android/settings/spa/app/appinfo/AswPreference.kt b/src/com/android/settings/spa/app/appinfo/AswPreference.kt
+new file mode 100644
+index 00000000000..116fa047025
+--- /dev/null
++++ b/src/com/android/settings/spa/app/appinfo/AswPreference.kt
+@@ -0,0 +1,27 @@
++package com.android.settings.spa.app.appinfo
++
++import android.content.Context
++import android.content.pm.ApplicationInfo
++import android.ext.settings.app.AppSwitch
++import androidx.compose.runtime.Composable
++import com.android.settings.applications.AswAdapter
++import com.android.settingslib.spa.widget.preference.Preference
++import com.android.settingslib.spa.widget.preference.PreferenceModel
++import com.android.settingslib.spaprivileged.model.app.installed
++
++@Composable
++fun AswPreference(context: Context, app: ApplicationInfo, adapter: AswAdapter<out AppSwitch>) {
++    if (!app.installed) {
++        return
++    }
++
++    Preference(object : PreferenceModel {
++        override val title = adapter.getAswTitle(context).toString()
++        override val summary = {
++            adapter.getPreferenceSummary(context, app).toString()
++        }
++        override val onClick = {
++            adapter.openAppPage(context, app)
++        }
++    })
++}

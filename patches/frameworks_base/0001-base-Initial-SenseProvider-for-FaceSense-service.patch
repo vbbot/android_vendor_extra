@@ -1,22 +1,8 @@
-From e63b071cc9a79f6c2832cf172964630d3eadcfb2 Mon Sep 17 00:00:00 2001
-From: Chris Crump <chriscrawford893@gmail.com>
-Date: Sat, 25 Nov 2023 11:35:30 +0000
-Subject: [PATCH 01/12] base: Initial SenseProvider for FaceSense service
+From 36ed5ff3d5d4d934bb4c3f697911eca9c26a256c Mon Sep 17 00:00:00 2001
+From: Q25 BB10 <q25@localhost>
+Date: Sat, 5 Dec 2026 00:15:15 +0000
+Subject: [PATCH 1/8] base: Initial SenseProvider for FaceSense service
 
-Thanks to Tobi to figure out the fix for FaceSense needing
-a reboot to work after registering a face model. Thanks to
-someone5678, rayavanindra, adarshgrewal for fixing compile.
-
-Co-authored-by: Adithya R <gh0strider.2k18.reborn@gmail.com>
-Co-authored-by: Tobias Merkel <stylogey@gmail.com>
-Co-authored-by: someone5678 <someone5678@users.noreply.github.com>
-Co-authored-by: aswin7469 <aswinas@pixysos.com>
-Co-authored-by: COSMIC <rayavanindra@gmail.com>
-Co-authored-by: AdarshGrewal <adarshgrewal@gmail.com>
-Change-Id: I1b83429a793a50fba292a38dbf5aa8a54ae5ace3
-Signed-off-by: NurKeinNeid <mralexman3000@gmail.com>
-Signed-off-by: hridaya <hridaya@pixelos.net>
-Signed-off-by: inferno0230 <mail@inferno0230.in>
 ---
  .../privacy/AppOpsPrivacyItemMonitor.kt       |    8 +
  .../phone/BiometricUnlockController.java      |    2 +-
@@ -56,10 +42,10 @@ Signed-off-by: inferno0230 <mail@inferno0230.in>
  create mode 100644 services/core/java/com/android/server/biometrics/sensors/face/sense/TestHal.java
 
 diff --git a/packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt b/packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt
-index 967a16b1c0dd..1c3373c53f84 100644
+index 06e1862d..c42d9a79 100644
 --- a/packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt
 +++ b/packages/SystemUI/src/com/android/systemui/privacy/AppOpsPrivacyItemMonitor.kt
-@@ -132,6 +132,10 @@ constructor(
+@@ -136,6 +136,10 @@ constructor(
                      if (code in OPS_LOCATION && !locationAvailable) {
                          return
                      }
@@ -70,7 +56,7 @@ index 967a16b1c0dd..1c3373c53f84 100644
                      if (
                          userTracker.userProfiles.any { it.id == UserHandle.getUserId(uid) } ||
                              code in USER_INDEPENDENT_OPS
-@@ -384,6 +388,10 @@ constructor(
+@@ -391,6 +395,10 @@ constructor(
                  AppOpsManager.OP_RECORD_AUDIO -> PrivacyType.TYPE_MICROPHONE
                  else -> return null
              }
@@ -82,23 +68,23 @@ index 967a16b1c0dd..1c3373c53f84 100644
          return PrivacyItem(type, app, appOpItem.timeStartedElapsed, appOpItem.isDisabled)
      }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
-index 318d35ec3bd3..6c4a7b3a409a 100644
+index 86c37e52..68a62e06 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
-@@ -686,7 +686,7 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
+@@ -707,7 +707,7 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
          final boolean unlockingAllowed =
                  mUpdateMonitor.isUnlockingWithBiometricAllowed(isStrongBiometric);
          final boolean deviceDreaming = mUpdateMonitor.isDreaming();
 -        final boolean bypass = mKeyguardBypassController.getBypassEnabled()
 +        final boolean bypass = mKeyguardBypassController.getBypassEnabledBiometric()
                  || mAuthController.isUdfpsFingerDown();
-         final boolean isBouncerShowing = mKeyguardViewController.primaryBouncerIsOrWillBeShowing()
-                 || mKeyguardTransitionInteractor.getCurrentState()
+         final boolean isBouncerShowing = isBouncerShowing();
+ 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBypassController.kt b/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBypassController.kt
-index cd8977b26e2a..3deb4f90ed47 100644
+index 481dda9f..bf10b45f 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBypassController.kt
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBypassController.kt
-@@ -118,6 +118,8 @@ constructor(
+@@ -119,6 +119,8 @@ constructor(
              notifyListeners()
          }
  
@@ -107,7 +93,7 @@ index cd8977b26e2a..3deb4f90ed47 100644
      var bouncerShowing: Boolean = false
      var launchingAffordance: Boolean = false
      var qsExpanded = false
-@@ -155,7 +157,7 @@ constructor(
+@@ -156,7 +158,7 @@ constructor(
                      1
                  else 0
              tunerService.addTunable(
@@ -116,7 +102,7 @@ index cd8977b26e2a..3deb4f90ed47 100644
                  Settings.Secure.FACE_UNLOCK_DISMISSES_KEYGUARD,
              )
              lockscreenUserManager.addUserChangedListener(
-@@ -198,8 +200,8 @@ constructor(
+@@ -199,8 +201,8 @@ constructor(
          biometricSourceType: BiometricSourceType,
          isStrongBiometric: Boolean,
      ): Boolean {
@@ -124,10 +110,10 @@ index cd8977b26e2a..3deb4f90ed47 100644
 -            val can = canBypass()
 +        if (bypassEnabledBiometric) {
 +            val can = biometricSourceType != BiometricSourceType.FACE || canBypass()
-             if (!can && (isPulseExpanding || qsExpanded)) {
-                 pendingUnlock = PendingUnlock(biometricSourceType, isStrongBiometric)
-             }
-@@ -227,7 +229,7 @@ constructor(
+             if (!can) {
+                 Log.d(
+                     "KeyguardBypassController",
+@@ -239,7 +241,7 @@ constructor(
  
      /** If keyguard can be dismissed because of bypass. */
      fun canBypass(): Boolean {
@@ -136,7 +122,7 @@ index cd8977b26e2a..3deb4f90ed47 100644
              return when {
                  bouncerShowing -> true
                  keyguardTransitionInteractor.getCurrentState() == KeyguardState.ALTERNATE_BOUNCER ->
-@@ -261,6 +263,7 @@ constructor(
+@@ -273,6 +275,7 @@ constructor(
              pw.println("  mPendingUnlock: $pendingUnlock")
          }
          pw.println("  bypassEnabled: $bypassEnabled")
@@ -145,19 +131,19 @@ index cd8977b26e2a..3deb4f90ed47 100644
          pw.println("  bouncerShowing: $bouncerShowing")
          pw.println(
 diff --git a/services/core/Android.bp b/services/core/Android.bp
-index e08be355a068..601d0fe3268c 100644
+index 7ce5d205..606271cf 100644
 --- a/services/core/Android.bp
 +++ b/services/core/Android.bp
-@@ -252,6 +252,7 @@ java_library_static {
+@@ -267,6 +267,7 @@ java_library_static {
          "clipboard_flags_lib",
          "aconfig_adbdauth_flags_java_lib",
          "AvfBuildFlags",
 +        "vendor.aospa.biometrics.face",
-     ],
-     javac_shard_size: 50,
-     javacflags: [
+         "textclassifier_flags_lib",
+         "lights_flags_lib",
+         "android.bpfprogs.flags-aconfig-java",
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
-index ab44ee723f43..ab9b00af8b79 100644
+index a34791f7..ae25d495 100644
 --- a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
 @@ -26,6 +26,7 @@ import android.app.ActivityManager;
@@ -176,7 +162,7 @@ index ab44ee723f43..ab9b00af8b79 100644
  import android.hardware.face.FaceSensorPropertiesInternal;
  import android.hardware.face.FaceServiceReceiver;
  import android.hardware.face.IFaceAuthenticatorsRegisteredCallback;
-@@ -73,6 +75,8 @@ import com.android.server.biometrics.sensors.ClientMonitorCallbackConverter;
+@@ -72,6 +74,8 @@ import com.android.server.biometrics.sensors.ClientMonitorCallbackConverter;
  import com.android.server.biometrics.sensors.LockoutResetDispatcher;
  import com.android.server.biometrics.sensors.LockoutTracker;
  import com.android.server.biometrics.sensors.face.aidl.FaceProvider;
@@ -185,7 +171,7 @@ index ab44ee723f43..ab9b00af8b79 100644
  
  import java.io.FileDescriptor;
  import java.io.PrintWriter;
-@@ -659,6 +663,24 @@ public class FaceService extends SystemService {
+@@ -658,6 +662,24 @@ public class FaceService extends SystemService {
                      new ClientMonitorCallbackConverter(receiver), opPackageName);
          }
  
@@ -210,7 +196,7 @@ index ab44ee723f43..ab9b00af8b79 100644
          @android.annotation.EnforcePermission(android.Manifest.permission.USE_BIOMETRIC_INTERNAL)
          public void registerAuthenticators(
                  FaceSensorConfigurations faceSensorConfigurations) {
-@@ -674,10 +696,13 @@ public class FaceService extends SystemService {
+@@ -673,10 +695,13 @@ public class FaceService extends SystemService {
          private List<ServiceProvider> getProviders(
                  FaceSensorConfigurations faceSensorConfigurations) {
              final List<ServiceProvider> providers = new ArrayList<>();
@@ -226,7 +212,7 @@ index ab44ee723f43..ab9b00af8b79 100644
  
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/BiometricTestSessionImpl.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/BiometricTestSessionImpl.java
 new file mode 100644
-index 000000000000..90dc55a7ed50
+index 00000000..90dc55a7
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/BiometricTestSessionImpl.java
 @@ -0,0 +1,234 @@
@@ -466,7 +452,7 @@ index 000000000000..90dc55a7ed50
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java
 new file mode 100644
-index 000000000000..c99e0d190499
+index 00000000..c99e0d19
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceAuthenticationClient.java
 @@ -0,0 +1,231 @@
@@ -703,7 +689,7 @@ index 000000000000..c99e0d190499
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java
 new file mode 100644
-index 000000000000..875aab5a264f
+index 00000000..875aab5a
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceEnrollClient.java
 @@ -0,0 +1,134 @@
@@ -843,7 +829,7 @@ index 000000000000..875aab5a264f
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGenerateChallengeClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGenerateChallengeClient.java
 new file mode 100644
-index 000000000000..9a9414ff9449
+index 00000000..9a9414ff
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGenerateChallengeClient.java
 @@ -0,0 +1,111 @@
@@ -960,7 +946,7 @@ index 000000000000..9a9414ff9449
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGetFeatureClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGetFeatureClient.java
 new file mode 100644
-index 000000000000..73f99f168d1d
+index 00000000..73f99f16
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceGetFeatureClient.java
 @@ -0,0 +1,101 @@
@@ -1067,7 +1053,7 @@ index 000000000000..73f99f168d1d
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalCleanupClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalCleanupClient.java
 new file mode 100644
-index 000000000000..d1537ffeea4d
+index 00000000..d1537ffe
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalCleanupClient.java
 @@ -0,0 +1,76 @@
@@ -1149,7 +1135,7 @@ index 000000000000..d1537ffeea4d
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalEnumerateClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalEnumerateClient.java
 new file mode 100644
-index 000000000000..c86d0361f9e8
+index 00000000..c86d0361
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceInternalEnumerateClient.java
 @@ -0,0 +1,64 @@
@@ -1219,7 +1205,7 @@ index 000000000000..c86d0361f9e8
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRemovalClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRemovalClient.java
 new file mode 100644
-index 000000000000..54494cb90a6e
+index 00000000..54494cb9
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRemovalClient.java
 @@ -0,0 +1,63 @@
@@ -1288,7 +1274,7 @@ index 000000000000..54494cb90a6e
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceResetLockoutClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceResetLockoutClient.java
 new file mode 100644
-index 000000000000..1a9a91b972c2
+index 00000000..1a9a91b9
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceResetLockoutClient.java
 @@ -0,0 +1,83 @@
@@ -1377,7 +1363,7 @@ index 000000000000..1a9a91b972c2
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRevokeChallengeClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRevokeChallengeClient.java
 new file mode 100644
-index 000000000000..7f42df49d0d9
+index 00000000..7f42df49
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceRevokeChallengeClient.java
 @@ -0,0 +1,55 @@
@@ -1438,7 +1424,7 @@ index 000000000000..7f42df49d0d9
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceSetFeatureClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceSetFeatureClient.java
 new file mode 100644
-index 000000000000..0b8d3ffff6a7
+index 00000000..0b8d3fff
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceSetFeatureClient.java
 @@ -0,0 +1,93 @@
@@ -1537,7 +1523,7 @@ index 000000000000..0b8d3ffff6a7
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceUpdateActiveUserClient.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceUpdateActiveUserClient.java
 new file mode 100644
-index 000000000000..78e291e2e66e
+index 00000000..78e291e2
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/FaceUpdateActiveUserClient.java
 @@ -0,0 +1,85 @@
@@ -1628,7 +1614,7 @@ index 000000000000..78e291e2e66e
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java
 new file mode 100644
-index 000000000000..9da67b72f128
+index 00000000..9da67b72
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseProvider.java
 @@ -0,0 +1,1117 @@
@@ -2751,7 +2737,7 @@ index 000000000000..9da67b72f128
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseUtils.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseUtils.java
 new file mode 100644
-index 000000000000..9e49fa1e7848
+index 00000000..9e49fa1e
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/SenseUtils.java
 @@ -0,0 +1,61 @@
@@ -2819,7 +2805,7 @@ index 000000000000..9e49fa1e7848
 \ No newline at end of file
 diff --git a/services/core/java/com/android/server/biometrics/sensors/face/sense/TestHal.java b/services/core/java/com/android/server/biometrics/sensors/face/sense/TestHal.java
 new file mode 100644
-index 000000000000..0499bc51ede6
+index 00000000..0499bc51
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/face/sense/TestHal.java
 @@ -0,0 +1,144 @@
@@ -2968,5 +2954,5 @@ index 000000000000..0499bc51ede6
 +
 +}
 -- 
-2.53.0
+2.56.1
 

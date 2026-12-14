@@ -1,0 +1,59 @@
+From 91584628982713a2001af41ce3c109b54615ba70 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Thu, 10 Dec 2026 10:24:09 +0000
+Subject: [PATCH] Settings: skip the Fast Pair nearby-devices slice
+
+The bt_nearby_slice SlicePreference binds Settings to GMS FastPairSliceProvider.
+When GMS is killed (for example by the INTERACT_ACROSS_USERS denial on
+a cross-user broadcast), the system kills Settings because it depends
+on that provider, producing an ANR on the Connected devices page.
+
+Remove the slice preference and guard the controller lookup so the
+page does not depend on the GMS Fast Pair slice. The Fast Pair device
+list preference remains.
+
+Change-Id: I0359b3ad68c6d430a50d1bf32b94dd628d7a0c58
+---
+ res/xml/connected_devices.xml                             | 6 ------
+ .../connecteddevice/ConnectedDeviceDashboardFragment.java | 8 ++++++--
+ 2 files changed, 6 insertions(+), 8 deletions(-)
+
+diff --git a/res/xml/connected_devices.xml b/res/xml/connected_devices.xml
+index 2f27721a6e1..83274c8d52a 100644
+--- a/res/xml/connected_devices.xml
++++ b/res/xml/connected_devices.xml
+@@ -21,12 +21,6 @@
+     android:title="@string/connected_devices_dashboard_title">
+ 
+     <com.android.settingslib.widget.UntitledPreferenceCategory>
+-      <com.android.settings.slices.SlicePreference
+-          android:key="bt_nearby_slice"
+-          android:title="@string/summary_placeholder"
+-          settings:allowDividerBelow="true"
+-          settings:controller="com.android.settings.slices.SlicePreferenceController" />
+-
+       <Preference
+           android:fragment="com.android.settings.connecteddevice.audiosharing.AudioSharingDashboardFragment"
+           android:icon="@drawable/ic_bt_le_audio_sharing"
+diff --git a/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java b/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
+index bb172621467..53aa25ace5c 100644
+--- a/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
++++ b/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
+@@ -97,8 +97,12 @@ public class ConnectedDeviceDashboardFragment extends DashboardFragment {
+         use(AvailableMediaDeviceGroupController.class).init(this);
+         use(ConnectedDeviceGroupController.class).init(this);
+         use(PreviouslyConnectedDevicePreferenceController.class).init(this);
+-        use(SlicePreferenceController.class)
+-                .setSliceUri(Uri.parse(getString(R.string.config_nearby_devices_slice_uri)));
++        SlicePreferenceController slicePreferenceController =
++                use(SlicePreferenceController.class);
++        if (slicePreferenceController != null) {
++            slicePreferenceController.setSliceUri(
++                    Uri.parse(getString(R.string.config_nearby_devices_slice_uri)));
++        }
+         use(DiscoverableFooterPreferenceController.class)
+                 .setAlwaysDiscoverable(isAlwaysDiscoverable(callingAppPackageName, action));
+ 
+-- 
+2.43.0
+

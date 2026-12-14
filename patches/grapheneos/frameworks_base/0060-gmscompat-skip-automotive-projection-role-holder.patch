@@ -1,0 +1,54 @@
+From 35a34c42f3c77932036b9ecda90a143e282aced6 Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Thu, 10 Dec 2026 16:15:30 +0000
+Subject: [PATCH] gmscompat: skip automotive projection role holder
+
+Change-Id: I2d9bc74feed5512703facc0b2ee12ad586acbec7
+---
+ .../association/AssociationRequestsProcessor.java    | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
+index f067df109338..697572c99262 100644
+--- a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
++++ b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
+@@ -44,6 +44,7 @@ import static com.android.server.companion.utils.RolesUtils.isRoleHolder;
+ import static com.android.server.companion.utils.RolesUtils.isRolelessProfile;
+ import static com.android.server.companion.utils.Utils.prepareForIpc;
+ 
++import static com.android.server.pm.ext.AndroidAutoHooks.isAndroidAutoWithGrantedBasePrivPerms;
+ import static java.util.Objects.requireNonNull;
+ 
+ import android.annotation.NonNull;
+@@ -187,11 +188,15 @@ public class AssociationRequestsProcessor {
+         enforcePermissionForCreatingAssociation(mContext, request, packageUid);
+         enforceUsesCompanionDeviceFeature(mContext, userId, packageName);
+ 
++        final boolean shouldSkipAddRoleHolderCheck =
++                AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION.equals(request.getDeviceProfile())
++                        && isAndroidAutoWithGrantedBasePrivPerms(packageName, userId);
++
+         // 2a. Check if association can be created without launching UI (i.e. CDM needs NEITHER
+         // to perform discovery NOR to collect user consent).
+         if (request.isSelfManaged() && !request.isForceConfirmation()
+                 && !DEVICE_PROFILES_WITH_REQUIRED_CONFIRMATION.contains(request.getDeviceProfile())
+-                && !willAddRoleHolder(request, packageName, userId)) {
++                && (shouldSkipAddRoleHolderCheck || !willAddRoleHolder(request, packageName, userId))) {
+             // 2a.1. Create association right away.
+             createAssociationAndNotifyApplication(request, packageName, userId,
+                     /* macAddress */ null, callback, /* resultReceiver */ null);
+@@ -354,6 +359,11 @@ public class AssociationRequestsProcessor {
+                         .setRemoteAiAgentSupported(isRemoteAiAgentSupported)
+                         .build();
+ 
++        if (!skipRoleGrant) {
++            skipRoleGrant = AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION.equals(deviceProfile)
++                    && isAndroidAutoWithGrantedBasePrivPerms(packageName, userId);
++        }
++
+         if (skipRoleGrant) {
+             Slog.i(TAG, "Created association for " + association.getDeviceProfile() + " and userId="
+                     + association.getUserId() + ", packageName="
+-- 
+2.43.0
+

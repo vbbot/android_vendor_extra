@@ -1,0 +1,55 @@
+From 9062911f5327c8ed9c86200311bc8321f786278d Mon Sep 17 00:00:00 2001
+From: Vasu Bhatia <hi@vbh.ai>
+Date: Wed, 9 Dec 2026 12:47:53 +0000
+Subject: [PATCH] Q25: add the GrapheneOS NetworkLocation provider
+
+Add the privileged network location/geocoder app to PRODUCT_PACKAGES and
+install a default-permissions exception granting fine/coarse/background
+location and READ_PHONE_STATE. Without those the provider crashes in
+CellTowerScanner.getRadioPowerState.
+
+Change-Id: I0b0d140fd32b4d03917f497402cfb79226ed126a
+---
+ .../permissions/app.grapheneos.networklocation.xml   |  9 +++++++++
+ device.mk                                            | 12 ++++++++++++
+ 2 files changed, 21 insertions(+)
+ create mode 100644 configs/permissions/app.grapheneos.networklocation.xml
+
+diff --git a/configs/permissions/app.grapheneos.networklocation.xml b/configs/permissions/app.grapheneos.networklocation.xml
+new file mode 100644
+index 0000000..4759ede
+--- /dev/null
++++ b/configs/permissions/app.grapheneos.networklocation.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<exceptions>
++    <exception package="app.grapheneos.networklocation">
++        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="false" />
++        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="false" />
++        <permission name="android.permission.ACCESS_BACKGROUND_LOCATION" fixed="false" />
++        <permission name="android.permission.READ_PHONE_STATE" fixed="false" />
++    </exception>
++</exceptions>
+diff --git a/device.mk b/device.mk
+index 043b888..e229049 100644
+--- a/device.mk
++++ b/device.mk
+@@ -34,6 +34,18 @@ PRODUCT_PACKAGES += \
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/permissions/android.hardware.biometrics.face.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.biometrics.face.xml
+ 
++# GrapheneOS network location and geocoder provider. Its privapp-permissions
++# and sysconfig XMLs are pulled in by the module's required list.
++PRODUCT_PACKAGES += \
++    NetworkLocation
++
++# Runtime permissions for the NetworkLocation provider: fine/coarse location
++# for Wi-Fi/cell scanning, background location for the bound provider, and
++# READ_PHONE_STATE for the cell radio state. The config_locationProviderPackageNames
++# list did not auto-grant them on this base.
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/configs/permissions/app.grapheneos.networklocation.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/default-permissions/app.grapheneos.networklocation.xml
++
+ # Soong namespaces
+ PRODUCT_SOONG_NAMESPACES += \
+     $(LOCAL_PATH)
