@@ -1,0 +1,212 @@
+From 2ab13e7f227359dc8bc9d6dd4bbde6822d508fb8 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Fri, 18 Dec 2026 17:35:58 +0000
+Subject: [PATCH] SystemUI: add native BB10 keyguard hooks
+
+Replace the Xposed keyguard callbacks with direct native calls from
+KeyguardStateControllerImpl, StatusBarKeyguardViewManager, the password
+activity controllers, KeyguardUnlockAnimationController and the
+notification shade window.
+
+Change-Id: I0c3a28ae4cb48cd614d03363b4a880b1ca048140
+---
+ .../KeyguardAbsKeyInputViewController.java    |  4 +++-
+ .../KeyguardPasswordViewController.java       |  2 ++
+ .../KeyguardUnlockAnimationController.kt      | 12 ++++++++--
+ ...NotificationShadeWindowControllerImpl.java |  2 +-
+ .../shade/NotificationShadeWindowView.java    | 24 +++++++++++++++++++
+ .../phone/StatusBarKeyguardViewManager.java   |  2 ++
+ .../policy/KeyguardStateControllerImpl.java   |  2 ++
+ 7 files changed, 44 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
+index 127f5da684d8..0acd9fc22da9 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
+@@ -240,7 +240,9 @@ public abstract class KeyguardAbsKeyInputViewController<T extends KeyguardAbsKey
+         }
+     }
+ 
+-    protected void startErrorAnimation() { /* no-op */ }
++    protected void startErrorAnimation() {
++        com.bb10.launcher.sysui.KeyguardHook.onPasswordError();
++    }
+ 
+     protected void verifyPasswordAndUnlock() {
+         if (mDismissing) return; // already verified but haven't been dismissed; don't do it again.
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPasswordViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPasswordViewController.java
+index 5abb4d3fbaae..131f4354d011 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPasswordViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPasswordViewController.java
+@@ -169,6 +169,7 @@ public class KeyguardPasswordViewController
+     @Override
+     protected void onViewAttached() {
+         super.onViewAttached();
++        com.bb10.launcher.sysui.KeyguardHook.onPasswordControllerAttached(this);
+         mPasswordEntry.setTextOperationUser(
+                 UserHandle.of(mSelectedUserInteractor.getSelectedUserId()));
+         mPasswordEntry.setKeyListener(TextKeyListener.getInstance());
+@@ -286,6 +287,7 @@ public class KeyguardPasswordViewController
+     @Override
+     public void onResume(int reason) {
+         super.onResume(reason);
++        com.bb10.launcher.sysui.KeyguardHook.onPasswordControllerResume(this);
+         mPaused = false;
+         if (reason != KeyguardSecurityView.SCREEN_ON || mShowImeAtScreenOn) {
+             showInput();
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardUnlockAnimationController.kt b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardUnlockAnimationController.kt
+index 2e1ae2ffbe3e..ad02f16b4aa5 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardUnlockAnimationController.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardUnlockAnimationController.kt
+@@ -166,6 +166,10 @@ constructor(
+     private val wallpaperManager: WallpaperManager,
+ ) : KeyguardStateController.Callback, ISysuiUnlockAnimationController.Stub() {
+ 
++    init {
++        com.bb10.launcher.sysui.KeyguardHook.onUnlockAnimationController(this)
++    }
++
+     interface KeyguardUnlockAnimationListener {
+         /**
+          * Called when the remote unlock animation, controlled by
+@@ -594,6 +598,7 @@ constructor(
+         startTime: Long,
+         requestedShowSurfaceBehindKeyguard: Boolean,
+     ) {
++        com.bb10.launcher.sysui.KeyguardHook.onStartSurfaceBehindRemoteAnimation(this)
+         if (surfaceTransactionApplier == null) {
+             surfaceTransactionApplier =
+                 SyncRtSurfaceTransactionApplier(keyguardViewController.viewRootImpl.view)
+@@ -727,6 +732,7 @@ constructor(
+             )
+             logInWindowAnimationConditions()
+         }
++        com.bb10.launcher.sysui.KeyguardHook.onCannedUnlockAnimation(this)
+     }
+ 
+     /**
+@@ -946,7 +952,8 @@ constructor(
+      * cancelled). When called with [wallpapers]=true, if there are different home and lock screen
+      * wallpapers, this transitions between the two wallpapers
+      */
+-    fun setSurfaceBehindAppearAmount(amount: Float, wallpapers: Boolean = true) {
++    fun setSurfaceBehindAppearAmount(amountIn: Float, wallpapers: Boolean = true) {
++        val amount = com.bb10.launcher.sysui.KeyguardHook.overrideSurfaceBehindAmount(amountIn)
+         val animationAlpha =
+             when {
+                 // If we're snapping the keyguard back, immediately begin fading it out.
+@@ -1031,7 +1038,8 @@ constructor(
+         }
+     }
+ 
+-    fun setWallpaperAppearAmount(amount: Float, wallpaperTargets: Array<AnimatedSurface>?) {
++    fun setWallpaperAppearAmount(amountIn: Float, wallpaperTargets: Array<AnimatedSurface>?) {
++        val amount = com.bb10.launcher.sysui.KeyguardHook.overrideWallpaperAppearAmount(amountIn)
+         val animationAlpha = amount
+         wallpaperTargets?.forEach { wallpaper ->
+             // SyncRtSurfaceTransactionApplier cannot apply transaction when the target view is
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
+index 25f87803e40a..fc657290f581 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
+@@ -643,7 +643,7 @@ public class NotificationShadeWindowControllerImpl
+             } else if (communalVisible) {
+                 timeout = CommunalInteractor.AWAKE_INTERVAL_MS;
+             } else if (keyguardShowing) {
+-                timeout = mLockScreenDisplayTimeout;
++                timeout = com.bb10.launcher.sysui.KeyguardHook.lockScreenTimeout(mLockScreenDisplayTimeout);
+             }
+         }
+         mLpChanged.userActivityTimeout = timeout;
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowView.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowView.java
+index 18fbd6ef8290..7fb5b03b75f1 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowView.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowView.java
+@@ -93,6 +93,7 @@ public class NotificationShadeWindowView extends WindowRootView {
+             mViewCaptureCloseable = ViewCaptureFactory.getInstance(getContext())
+                 .startCapture(getRootView(), ".NotificationShadeWindowView");
+         }
++        com.bb10.launcher.sysui.KeyguardHook.onShadeWindowAttached(this);
+     }
+ 
+     @Override
+@@ -109,6 +110,8 @@ public class NotificationShadeWindowView extends WindowRootView {
+ 
+     @Override
+     public boolean dispatchTouchEvent(MotionEvent ev) {
++        Boolean bb10Touch = com.bb10.launcher.sysui.KeyguardHook.dispatchShadeTouch(this, ev);
++        if (bb10Touch != null) return bb10Touch;
+         Boolean result = mInteractionEventHandler.handleDispatchTouchEvent(ev);
+ 
+         result = result != null ? result : super.dispatchTouchEvent(ev);
+@@ -120,6 +123,27 @@ public class NotificationShadeWindowView extends WindowRootView {
+         return result;
+     }
+ 
++    @Override
++    public boolean dispatchKeyEventPreIme(KeyEvent event) {
++        Boolean bb10Key = com.bb10.launcher.sysui.KeyguardHook.dispatchShadeKey(this, event);
++        if (bb10Key != null) return bb10Key;
++        return super.dispatchKeyEventPreIme(event);
++    }
++
++    @Override
++    public boolean dispatchKeyEvent(KeyEvent event) {
++        Boolean bb10Key = com.bb10.launcher.sysui.KeyguardHook.dispatchShadeKey(this, event);
++        if (bb10Key != null) return bb10Key;
++        return super.dispatchKeyEvent(event);
++    }
++
++    @Override
++    public boolean dispatchGenericMotionEvent(MotionEvent event) {
++        Boolean bb10Generic = com.bb10.launcher.sysui.KeyguardHook.dispatchShadeGeneric(this, event);
++        if (bb10Generic != null) return bb10Generic;
++        return super.dispatchGenericMotionEvent(event);
++    }
++
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent ev) {
+         boolean intercept = mInteractionEventHandler.shouldInterceptTouchEvent(ev);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarKeyguardViewManager.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarKeyguardViewManager.java
+index be4c8ea08e51..cd89e193fc4c 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarKeyguardViewManager.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarKeyguardViewManager.java
+@@ -1495,6 +1495,7 @@ public class StatusBarKeyguardViewManager implements RemoteInputController.Callb
+     };
+ 
+     protected void updateStates() {
++        com.bb10.launcher.sysui.KeyguardHook.setViewManager(this);
+         if (!mCentralSurfacesRegistered) {
+             return;
+         }
+@@ -1552,6 +1553,7 @@ public class StatusBarKeyguardViewManager implements RemoteInputController.Callb
+         mLastGesturalNav = mGesturalNav;
+         mLastIsDocked = mIsDocked;
+         mCentralSurfaces.onKeyguardViewManagerStatesUpdated();
++        com.bb10.launcher.sysui.KeyguardHook.onViewManagerUpdate(this, mLastPrimaryBouncerShowing);
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyguardStateControllerImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyguardStateControllerImpl.java
+index 9758ec59cb95..cc619f9e54bd 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyguardStateControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyguardStateControllerImpl.java
+@@ -218,6 +218,7 @@ public class KeyguardStateControllerImpl implements KeyguardStateController {
+         // Otherwise, the dismiss amount could be left at a random value if we show/hide during a
+         // dismiss gesture, canceling the gesture.
+         notifyKeyguardDismissAmountChanged(showing ? 0f : 1f, false);
++        com.bb10.launcher.sysui.KeyguardHook.onKeyguardStateChanged(this, showing, occluded);
+     }
+ 
+     private void notifyKeyguardChanged() {
+@@ -372,6 +373,7 @@ public class KeyguardStateControllerImpl implements KeyguardStateController {
+             mKeyguardInteractorLazy.get().setIsKeyguardGoingAway(keyguardGoingAway);
+             invokeForEachCallback(Callback::onKeyguardGoingAwayChanged);
+         }
++        com.bb10.launcher.sysui.KeyguardHook.onKeyguardGoingAwayChanged(this, keyguardGoingAway);
+     }
+ 
+     @Override
+-- 
+2.56.1
+

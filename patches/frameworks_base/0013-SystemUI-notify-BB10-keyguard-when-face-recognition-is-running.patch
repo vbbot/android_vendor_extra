@@ -1,0 +1,30 @@
+From b525f6e1879d903c8ca0ece3e814921618b1d585 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Fri, 18 Dec 2026 19:39:54 +0000
+Subject: [PATCH] SystemUI: notify the BB10 keyguard when face recognition is
+ running
+
+Pass the face authentication running state from KeyguardIndicationController
+to KeyguardHook so the native BB10 lock screen can show its own
+"Recognizing face..." indication while the stock keyguard views are hidden.
+
+Change-Id: I05acc50c32a32dea6e7920f2b19a8b02ab8f934a
+---
+ .../android/systemui/statusbar/KeyguardIndicationController.java | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+index f804cff7b4f6..fd30dc5b1cca 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+@@ -1693,6 +1693,7 @@ public class KeyguardIndicationController {
+         public void onBiometricRunningStateChanged(boolean running,
+                 BiometricSourceType biometricSourceType) {
+             if (biometricSourceType == BiometricSourceType.FACE) {
++                com.bb10.launcher.sysui.KeyguardHook.onFaceRunning(running);
+                 mFaceDetectionRunning = running;
+                 if (running) {
+                     mHandler.removeMessages(MSG_HIDE_RECOGNIZING_FACE);
+-- 
+2.56.1
+

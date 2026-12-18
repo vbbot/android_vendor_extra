@@ -1,0 +1,234 @@
+From caff38616f8d1cc4429fa1ee9674992d06aa7700 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Fri, 18 Dec 2026 16:28:13 +0000
+Subject: [PATCH] SystemUI: add native BB10 status bar, shade and notification
+ hooks
+
+Link the jl10-sysui library into SystemUI-core and replace the Xposed
+status bar, dark icon, shade command/collapse and notification listener
+hooks with direct BB10 call sites.
+
+Change-Id: I9f28851a67bd24b5f81e3eb60d887fc3279aad7b
+---
+ packages/SystemUI/Android.bp                               | 1 +
+ .../com/android/systemui/shade/ShadeControllerImpl.java    | 6 ++++++
+ .../com/android/systemui/shade/ShadeControllerSceneImpl.kt | 2 ++
+ .../src/com/android/systemui/statusbar/CommandQueue.java   | 7 +++++++
+ .../android/systemui/statusbar/NotificationListener.java   | 3 +++
+ .../systemui/statusbar/phone/DarkIconDispatcherImpl.java   | 2 ++
+ .../systemui/statusbar/phone/PhoneStatusBarView.java       | 4 ++++
+ 7 files changed, 25 insertions(+)
+
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index 9382f88c38ef..5a340700082b 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -490,6 +490,7 @@ android_library {
+         "com.android.systemui.bundle.phone_api",
+         "SystemUI-res",
+         "WifiTrackerLib",
++        "jl10-sysui",
+         "WindowManager-Shell",
+         "PlatformAnimationLib",
+         "SystemUICommon",
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
+index 827cd52e498a..2db7cc8886ff 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
+@@ -126,6 +126,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+     @Override
+     public void animateCollapseShade(int flags, boolean force, boolean delayed,
+             float speedUpFactor) {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         int statusBarState = mStatusBarStateController.getState();
+         if (!force && statusBarState != StatusBarState.SHADE
+                 && statusBarState != StatusBarState.SHADE_LOCKED) {
+@@ -209,6 +210,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+ 
+     @Override
+     public void collapseShade() {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         collapseShadeInternal();
+     }
+ 
+@@ -225,6 +227,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+ 
+     @Override
+     public void collapseShade(boolean animate) {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         if (animate) {
+             boolean willCollapse = collapseShadeInternal();
+             if (!willCollapse) {
+@@ -251,6 +254,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+ 
+     @Override
+     public void collapseOnMainThread() {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         if (Looper.getMainLooper().isCurrentThread()) {
+             collapseShade();
+         } else {
+@@ -274,6 +278,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+ 
+     @Override
+     public void instantCollapseShade() {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         getNpvc().instantCollapse();
+         runPostCollapseActions();
+     }
+@@ -399,6 +404,7 @@ public final class ShadeControllerImpl extends BaseShadeControllerImpl {
+ 
+     @Override
+     public void collapseShadeForActivityStart() {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse();
+         if (isExpandedVisible() && !getKeyguardViewController().isBouncerShowing()) {
+             animateCollapseShadeForcedDelayed();
+         } else {
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerSceneImpl.kt b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerSceneImpl.kt
+index 9c9fccba5ad6..43c0b6874643 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerSceneImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerSceneImpl.kt
+@@ -93,6 +93,7 @@ constructor(
+     }
+ 
+     override fun instantCollapseShade() {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse()
+         shadeInteractor.collapseNotificationsShade(
+             loggingReason = "ShadeControllerSceneImpl.instantCollapseShade",
+             transitionKey = Instant,
+@@ -111,6 +112,7 @@ constructor(
+         delayed: Boolean,
+         speedUpFactor: Float,
+     ) {
++        com.bb10.launcher.sysui.Bb10SysUi.onShadeCollapse()
+         if (!force && !shadeInteractor.isAnyExpanded.value) {
+             runPostCollapseActions()
+             return
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java b/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
+index bc286ef22b30..f86647f713bd 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
+@@ -778,6 +778,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+     }
+ 
+     public void animateExpandNotificationsPanel() {
++        if (com.bb10.launcher.sysui.Bb10SysUi.interceptExpand(false, null)) return;
+         synchronized (mLock) {
+             mHandler.removeMessages(MSG_EXPAND_NOTIFICATIONS);
+             mHandler.sendEmptyMessage(MSG_EXPAND_NOTIFICATIONS);
+@@ -789,6 +790,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+             mHandler.removeMessages(MSG_COLLAPSE_PANELS);
+             mHandler.obtainMessage(MSG_COLLAPSE_PANELS, 0, 0).sendToTarget();
+         }
++        com.bb10.launcher.sysui.Bb10SysUi.onCollapseCommand();
+     }
+ 
+     public void animateCollapsePanels(int flags, boolean force) {
+@@ -796,9 +798,11 @@ public class CommandQueue extends IStatusBar.Stub implements
+             mHandler.removeMessages(MSG_COLLAPSE_PANELS);
+             mHandler.obtainMessage(MSG_COLLAPSE_PANELS, flags, force ? 1 : 0).sendToTarget();
+         }
++        com.bb10.launcher.sysui.Bb10SysUi.onCollapseCommand();
+     }
+ 
+     public void toggleNotificationsPanel() {
++        if (com.bb10.launcher.sysui.Bb10SysUi.interceptToggle()) return;
+         synchronized (mLock) {
+             mHandler.removeMessages(MSG_TOGGLE_NOTIFICATION_PANEL);
+             mHandler.obtainMessage(MSG_TOGGLE_NOTIFICATION_PANEL, 0, 0).sendToTarget();
+@@ -806,6 +810,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+     }
+ 
+     public void animateExpandSettingsPanel(String subPanel) {
++        if (com.bb10.launcher.sysui.Bb10SysUi.interceptExpand(true, subPanel)) return;
+         synchronized (mLock) {
+             mHandler.removeMessages(MSG_EXPAND_SETTINGS);
+             mHandler.obtainMessage(MSG_EXPAND_SETTINGS, subPanel).sendToTarget();
+@@ -813,6 +818,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+     }
+ 
+     public void toggleQuickSettingsPanel() {
++        if (com.bb10.launcher.sysui.Bb10SysUi.interceptToggle()) return;
+         synchronized (mLock) {
+             mHandler.removeMessages(MSG_TOGGLE_QUICK_SETTINGS_PANEL);
+             mHandler.obtainMessage(MSG_TOGGLE_QUICK_SETTINGS_PANEL, 0, 0).sendToTarget();
+@@ -1135,6 +1141,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+ 
+     @Override
+     public void showShutdownUi(boolean isReboot, String reason, boolean rebootCustom) {
++        com.bb10.launcher.sysui.Bb10SysUi.onShutdownUi();
+         synchronized (mLock) {
+             mHandler.removeMessages(MSG_SHOW_SHUTDOWN_UI);
+             mHandler.obtainMessage(MSG_SHOW_SHUTDOWN_UI, isReboot ? 1 : 0, rebootCustom ? 1 : 0, reason)
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java b/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java
+index 9099c29c6323..1a420d7161ff 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java
+@@ -109,6 +109,7 @@ public class NotificationListener extends NotificationListenerWithPlugins implem
+             Log.w(TAG, "onListenerConnected unable to get active notifications.");
+             return;
+         }
++        com.bb10.launcher.sysui.Bb10SysUi.onNotificationsConnected(this, notifications);
+         final RankingMap currentRanking = getCurrentRanking();
+         mMainExecutor.execute(() -> {
+             // There's currently a race condition between the calls to getActiveNotifications() and
+@@ -138,6 +139,7 @@ public class NotificationListener extends NotificationListenerWithPlugins implem
+     @Override
+     public void onNotificationPosted(final StatusBarNotification sbn,
+             final RankingMap rankingMap) {
++        if (sbn != null) com.bb10.launcher.sysui.Bb10SysUi.onNotificationPosted(sbn);
+         if (DEBUG) Log.d(TAG, "onNotificationPosted: " + sbn);
+         String key = sbn.getKey();
+         if (!isKeyInRankingMap(key, rankingMap)) {
+@@ -161,6 +163,7 @@ public class NotificationListener extends NotificationListenerWithPlugins implem
+     @Override
+     public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap,
+             int reason) {
++        if (sbn != null) com.bb10.launcher.sysui.Bb10SysUi.onNotificationRemoved(sbn);
+         if (DEBUG) Log.d(TAG, "onNotificationRemoved: " + sbn + " reason: " + reason);
+         String key = sbn.getKey();
+         if (isKeyInRankingMap(key, rankingMap)) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
+index 09cf935df893..4cd3ac91def3 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
+@@ -157,6 +157,7 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
+ 
+     @Override
+     public void applyDarkIntensity(float darkIntensity) {
++        darkIntensity = com.bb10.launcher.sysui.Bb10SysUi.beforeDarkIntensity(this, darkIntensity);
+         mDarkIntensity = darkIntensity;
+         ArgbEvaluator evaluator = ArgbEvaluator.getInstance();
+ 
+@@ -166,6 +167,7 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
+                 .evaluate(darkIntensity, mLightModeContrastColor, mDarkModeContrastColor);
+ 
+         applyIconTint();
++        com.bb10.launcher.sysui.Bb10SysUi.afterDarkIntensity(darkIntensity);
+     }
+ 
+     @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+index 311d0bfe6dd3..ba00e3564395 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -125,6 +125,7 @@ public class PhoneStatusBarView extends FrameLayout {
+         mCutoutSpace = findViewById(R.id.cutout_space_view);
+ 
+         updateResources();
++        com.bb10.launcher.sysui.Bb10SysUi.onStatusBarInflated(this);
+     }
+ 
+     @Override
+@@ -237,6 +238,9 @@ public class PhoneStatusBarView extends FrameLayout {
+ 
+     @Override
+     public boolean dispatchTouchEvent(MotionEvent event) {
++        if (com.bb10.launcher.sysui.Bb10SysUi.dispatchStatusBarTouch(this, event)) {
++            return true;
++        }
+         if (mIsStatusBarInteractiveSupplier != null
+                 && !mIsStatusBarInteractiveSupplier.getAsBoolean()) {
+             // Consume the event to prevent any calls to #onTouchEvent on status bar view or its
+-- 
+2.56.1
+
