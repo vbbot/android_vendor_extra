@@ -1,0 +1,46 @@
+From d0870873dce715ece3290f58dca993c9e9d3f940 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Fri, 18 Dec 2026 12:05:35 +0000
+Subject: [PATCH] Q25: add the JL10 BB10 shell and make it the recents provider
+
+Install JL10 as a privileged system_ext app and point
+config_recentsComponentName at its QuickStep RecentsActivity.
+Launcher3QuickStep stays installed as a fallback home; JL10 has a
+higher HOME intent-filter priority so it is the default on fresh data.
+
+Change-Id: I2feab0d475a4d6efd56dfef2fb295facd7458e81
+---
+ lineage_Q25.mk                                             | 7 +++++++
+ .../frameworks/base/core/res/res/values/config.xml         | 5 +++++
+ 2 files changed, 12 insertions(+)
+ create mode 100644 overlay-lineage/frameworks/base/core/res/res/values/config.xml
+
+diff --git a/lineage_Q25.mk b/lineage_Q25.mk
+index 23bb3e5..b5addab 100644
+--- a/lineage_Q25.mk
++++ b/lineage_Q25.mk
+@@ -24,3 +24,10 @@ PRODUCT_GMS_CLIENTID_BASE := android-hyst
+ PRODUCT_BUILD_PROP_OVERRIDES += \
+     BuildFingerprint=Xelex/Xelex10_Ultra/Xelex10_Ultra:14/20240427/UP1v:user/release-keys \
+     DeviceProduct=Q25
++
++# BB10 shell (JL10 launcher, Hub, BB10 System UI hooks)
++PRODUCT_PACKAGES += \
++    JL10
++
++PRODUCT_PACKAGE_OVERLAYS += \
++    device/xelex/Q25/overlay-lineage
+diff --git a/overlay-lineage/frameworks/base/core/res/res/values/config.xml b/overlay-lineage/frameworks/base/core/res/res/values/config.xml
+new file mode 100644
+index 0000000..c1d247b
+--- /dev/null
++++ b/overlay-lineage/frameworks/base/core/res/res/values/config.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- JL10 provides the Recents (QuickStep) UI and animations. -->
++    <string name="config_recentsComponentName" translatable="false">com.bb10.launcher/com.android.quickstep.RecentsActivity</string>
++</resources>
+-- 
+2.56.1
+

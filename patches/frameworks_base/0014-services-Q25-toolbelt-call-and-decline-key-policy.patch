@@ -1,0 +1,76 @@
+From 499705d96798ff26e277e39b53f6a6d158140ff3 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Sun, 20 Dec 2026 10:52:39 +0000
+Subject: [PATCH] services: add Q25 toolbelt call and decline key policy
+
+While a call is ringing or active, consume HOME (the physical Decline
+key) and reject or end the call. When the Call key is unhandled outside
+a call, open the default dialer with ACTION_DIAL.
+---
+ .../server/policy/PhoneWindowManager.java     | 36 +++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index e17c6ae561d5..17dac82a007a 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -698,6 +698,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     // Behavior of ENDCALL Button.  (See Settings.System.END_BUTTON_BEHAVIOR.)
+     int mEndcallBehavior;
+ 
++    // Q25: the physical Decline key is mapped to HOME. Track whether HOME is
++    // being consumed to reject/end a call so its matching UP is swallowed too.
++    private boolean mQ25HomeDeclineKeyDown;
++
+     // Behavior of POWER button while in-call and screen on.
+     // (See Settings.Secure.INCALL_POWER_BUTTON_BEHAVIOR.)
+     int mIncallPowerBehavior;
+@@ -4523,6 +4527,19 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             sendSystemKeyToStatusBarAsync(event);
+             return true;
+         }
++        if (keyCode == KeyEvent.KEYCODE_CALL) {
++            final TelecomManager telecomManager = getTelecommService();
++            if (telecomManager == null || !telecomManager.isInCall()) {
++                if (event.getAction() == KeyEvent.ACTION_DOWN
++                        && event.getRepeatCount() == 0) {
++                    Slog.i(TAG, "Launching default dialer for unhandled CALL key");
++                    final Intent intent = new Intent(Intent.ACTION_DIAL);
++                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                    startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++                }
++                return true;
++            }
++        }
+         return false;
+     }
+ 
+@@ -5336,6 +5353,25 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             }
+ 
+             case KeyEvent.KEYCODE_HOME:
++                if (mQ25HomeDeclineKeyDown) {
++                    result &= ~ACTION_PASS_TO_USER;
++                    if (!down) {
++                        mQ25HomeDeclineKeyDown = false;
++                    }
++                    break;
++                }
++                if (down && event.getRepeatCount() == 0) {
++                    final TelecomManager telecomManager = getTelecommService();
++                    if (telecomManager != null
++                            && (telecomManager.isRinging() || telecomManager.isInCall())
++                            && telecomManager.endCall()) {
++                        // Q25: the physical Decline key is mapped to HOME. Use it to
++                        // reject an incoming call or hang up an active call.
++                        mQ25HomeDeclineKeyDown = true;
++                        result &= ~ACTION_PASS_TO_USER;
++                        break;
++                    }
++                }
+                 if (down && !interactive) {
+                     isWakeKey = mWakeOnHomeKeyPress;
+                     if (!isWakeKey) {
+-- 
+2.43.0
+

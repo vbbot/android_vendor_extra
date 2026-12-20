@@ -1,0 +1,196 @@
+From 9cfa76b0a7aa3125a9e8771a276560eaf4649a70 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Fri, 18 Dec 2026 16:28:14 +0000
+Subject: [PATCH] SystemUI: add native BB10 volume, screen recording and
+ hide-status-bar hooks
+
+Forward volume changes to the BB10 volume HUD and suppress the stock
+volume dialog while enabled, capture the screen recorder UX instances,
+hide the stock shutdown dialog, and shrink the status bar window for the
+hide-in-apps setting.
+
+Change-Id: I9ef1b831933301c4b1451cb72ae4be49795f79f5
+---
+ .../globalactions/GlobalActionsImpl.java      |  1 +
+ .../systemui/globalactions/ShutdownUi.java    | 13 ++++++++
+ .../screenrecord/RecordingController.java     |  1 +
+ .../ScreenRecordLegacyUxControllerImpl.kt     |  4 +++
+ .../window/StatusBarWindowControllerImpl.java | 32 +++++++++++++------
+ .../volume/VolumeDialogControllerImpl.java    |  1 +
+ .../viewmodel/VolumeDialogPluginViewModel.kt  |  4 ++-
+ 7 files changed, 46 insertions(+), 10 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
+index 3e79acdbda8e..34c1ce640f8c 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
+@@ -78,6 +78,7 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+ 
+     @Override
+     public void showShutdownUi(boolean isReboot, String reason, boolean rebootCustom) {
++        com.bb10.launcher.sysui.Bb10SysUi.onShutdownUi();
+         mShutdownUi.showShutdownUi(isReboot, reason, rebootCustom);
+         mShadeController.instantCollapseShade();
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/ShutdownUi.java b/packages/SystemUI/src/com/android/systemui/globalactions/ShutdownUi.java
+index 0194c43d0e53..a59166a5b3b1 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/ShutdownUi.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/ShutdownUi.java
+@@ -125,7 +125,20 @@ public class ShutdownUi {
+             reasonView.setText(rebootReasonMessage);
+         }
+ 
++        if (com.bb10.launcher.sysui.Bb10SysUi.suppressSystemVolumeDialog()) {
++            WindowManager.LayoutParams a = window.getAttributes();
++            a.alpha = 0f;
++            a.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
++                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
++            a.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
++            window.setAttributes(a);
++            com.bb10.launcher.sysui.Bb10SysUi.dismissVolumeHud();
++        }
+         d.show();
++        if (com.bb10.launcher.sysui.Bb10SysUi.suppressSystemVolumeDialog()) {
++            View decor = window.peekDecorView();
++            if (decor != null) decor.setAlpha(0f);
++        }
+ 
+         return d;
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingController.java b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingController.java
+index 80aa748a0e4b..6c3075354cdb 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingController.java
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingController.java
+@@ -127,6 +127,7 @@ public class RecordingController
+         mScreenCaptureDisabledDialogDelegate = screenCaptureDisabledDialogDelegate;
+         mScreenRecordPermissionDialogDelegateFactory = screenRecordPermissionDialogDelegateFactory;
+         mScreenRecordPermissionContentManagerFactory = screenRecordPermissionContentManagerFactory;
++        com.bb10.launcher.sysui.Bb10SysUi.setRecordingController(this);
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordLegacyUxControllerImpl.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordLegacyUxControllerImpl.kt
+index 403acfbe8239..27180d94bb48 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordLegacyUxControllerImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/ScreenRecordLegacyUxControllerImpl.kt
+@@ -59,6 +59,10 @@ class ScreenRecordLegacyUxControllerImpl(
+             screenRecordPermissionContentManagerFactory,
+         )
+ 
++    init {
++        com.bb10.launcher.sysui.Bb10SysUi.setScreenRecordUx(this)
++    }
++
+     /** @see RecordingController.isScreenCaptureDisabled */
+     override val isScreenCaptureDisabled: Boolean
+         get() = recordingController.isScreenCaptureDisabled
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/window/StatusBarWindowControllerImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/window/StatusBarWindowControllerImpl.java
+index c4cadbad29af..9427e740a958 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/window/StatusBarWindowControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/window/StatusBarWindowControllerImpl.java
+@@ -136,6 +136,8 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+                 unfoldProgressProvider -> unfoldProgressProvider.addCallback(
+                         new JankMonitorTransitionProgressListener(
+                                 /* attachedViewProvider=*/ () -> mStatusBarWindowView)));
++        com.bb10.launcher.sysui.Bb10SysUi.watchNoStatusBar(mContext,
++                () -> apply(mCurrentState));
+     }
+ 
+     @Override
+@@ -259,7 +261,11 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+     }
+ 
+     private WindowManager.LayoutParams getBarLayoutParamsForRotation(int rotation) {
+-        int height = SystemBarUtils.getStatusBarHeightForRotation(mContext, rotation);
++        final boolean hide = com.bb10.launcher.sysui.Bb10SysUi.hideStatusBar();
++        int height = hide
++                ? com.bb10.launcher.sysui.Bb10SysUi.noStatusBarHeight(mContext)
++                : SystemBarUtils.getStatusBarHeightForRotation(mContext, rotation);
++        final Insets insetSize = hide ? Insets.NONE : getInsets(height);
+         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                 WindowManager.LayoutParams.MATCH_PARENT,
+                 height,
+@@ -286,9 +292,9 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+         }
+         lp.providedInsets = new InsetsFrameProvider[] {
+                 new InsetsFrameProvider(mInsetsSourceOwner, 0, statusBars())
+-                        .setInsetsSize(getInsets(height)),
++                        .setInsetsSize(insetSize),
+                 new InsetsFrameProvider(mInsetsSourceOwner, 0, tappableElement())
+-                        .setInsetsSize(getInsets(height)),
++                        .setInsetsSize(insetSize),
+                 gestureInsetsProvider
+         };
+         return lp;
+@@ -368,12 +374,18 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+     }
+ 
+     private void applyHeight(State state) {
+-        mLpChanged.height =
+-                state.mIsLaunchAnimationRunning ? ViewGroup.LayoutParams.MATCH_PARENT : mBarHeight;
++        final boolean hide = com.bb10.launcher.sysui.Bb10SysUi.hideStatusBar();
++        final int strip = com.bb10.launcher.sysui.Bb10SysUi.noStatusBarHeight(mContext);
++        mLpChanged.height = hide
++                ? strip
++                : (state.mIsLaunchAnimationRunning
++                        ? ViewGroup.LayoutParams.MATCH_PARENT : mBarHeight);
+         for (int rot = Surface.ROTATION_0; rot <= Surface.ROTATION_270; rot++) {
+-            int height = SystemBarUtils.getStatusBarHeightForRotation(mContext, rot);
+-            mLpChanged.paramsForRotation[rot].height =
+-                    state.mIsLaunchAnimationRunning ? ViewGroup.LayoutParams.MATCH_PARENT : height;
++            int height = hide ? strip : SystemBarUtils.getStatusBarHeightForRotation(mContext, rot);
++            mLpChanged.paramsForRotation[rot].height = hide
++                    ? strip
++                    : (state.mIsLaunchAnimationRunning
++                            ? ViewGroup.LayoutParams.MATCH_PARENT : height);
+             // The status bar height could change at runtime if one display has a cutout while
+             // another doesn't (like some foldables). It could also change when using debug cutouts.
+             // So, we need to re-fetch the height and re-apply it to the insets each time to avoid
+@@ -381,7 +393,7 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+             InsetsFrameProvider[] providers = mLpChanged.paramsForRotation[rot].providedInsets;
+             if (providers != null) {
+                 for (InsetsFrameProvider provider : providers) {
+-                    provider.setInsetsSize(getInsets(height));
++                    provider.setInsetsSize(hide ? Insets.NONE : getInsets(height));
+                 }
+             }
+         }
+@@ -406,6 +418,8 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController
+         if (!mIsAttached) {
+             return;
+         }
++        mStatusBarWindowView.setAlpha(
++                com.bb10.launcher.sysui.Bb10SysUi.hideStatusBar() ? 0f : 1f);
+         applyForceStatusBarVisibleFlag(state);
+         applyHeight(state);
+         if (mLp != null && mLp.copyFrom(mLpChanged) != 0) {
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogControllerImpl.java b/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogControllerImpl.java
+index 43399ae43970..b5e5d942857f 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogControllerImpl.java
+@@ -581,6 +581,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
+     }
+ 
+     boolean onVolumeChangedW(int stream, int flags, boolean sendChanges) {
++        com.bb10.launcher.sysui.Bb10SysUi.onVolumeChangedW(mContext, stream, flags);
+         final boolean showUI = shouldShowUI(flags);
+         final boolean fromKey = (flags & AudioManager.FLAG_FROM_KEY) != 0;
+         final boolean showVibrateHint = (flags & AudioManager.FLAG_SHOW_VIBRATE_HINT) != 0;
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogPluginViewModel.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogPluginViewModel.kt
+index c22f128ce2f9..5a1b885d6166 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogPluginViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogPluginViewModel.kt
+@@ -70,7 +70,9 @@ constructor(
+                         toVolumeDialogUiEvent()?.let(uiEventLogger::log)
+                         logger.onShow(reason)
+                         registerDismissReceiver()
+-                        showDialog()
++                        if (!com.bb10.launcher.sysui.Bb10SysUi.suppressSystemVolumeDialog()) {
++                            showDialog()
++                        }
+                     }
+                     if (this is VolumeDialogVisibilityModel.Dismissed) {
+                         toVolumeDialogUiEvent()?.let(uiEventLogger::log)
+-- 
+2.56.1
+

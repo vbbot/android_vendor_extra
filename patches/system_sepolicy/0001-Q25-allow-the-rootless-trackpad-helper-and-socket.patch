@@ -1,0 +1,93 @@
+From e42e92b0a4bd35ad7e94e6874bef97b90069f343 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Sun, 20 Dec 2026 12:01:52 +0000
+Subject: [PATCH] Q25: allow the rootless trackpad helper and socket
+
+Label the q25_trackpad_helper daemon, its control socket and the
+bbqX0kbd proc mode node, permit init to create and listen on the
+socket, and let the trackpad app connect to the daemon control socket.
+---
+ contexts/file_contexts_test_data |  3 +++
+ private/file.te                  |  3 +++
+ private/file_contexts            |  2 ++
+ private/genfs_contexts           |  1 +
+ private/q25_trackpad.te          | 23 +++++++++++++++++++++++
+ 5 files changed, 32 insertions(+)
+ create mode 100644 private/q25_trackpad.te
+
+diff --git a/contexts/file_contexts_test_data b/contexts/file_contexts_test_data
+index 999976f71..3bec45e0b 100644
+--- a/contexts/file_contexts_test_data
++++ b/contexts/file_contexts_test_data
+@@ -1393,3 +1393,6 @@
+ /mnt/pre_reboot_dexopt                                            pre_reboot_dexopt_file
+ 
+ /second_stage_resources/overlay_remounter                         overlay_remounter_exec
++
++/system/bin/q25_trackpad_helper                                     q25_trackpad_exec
++/dev/socket/q25trackpad                                            q25_trackpad_socket
+diff --git a/private/file.te b/private/file.te
+index 76160f144..8812eb7db 100644
+--- a/private/file.te
++++ b/private/file.te
+@@ -290,3 +290,6 @@ type uid_allowlist_policy, file_type;
+ 
+ # /sys/module/binder/parameters/impl
+ type sysfs_binder_impl, fs_type, sysfs_type;
++
++# Q25 trackpad mode switch node
++type proc_q20_switch, fs_type, proc_type, mlstrustedobject;
+diff --git a/private/file_contexts b/private/file_contexts
+index 56977a1e9..fb1f82585 100644
+--- a/private/file_contexts
++++ b/private/file_contexts
+@@ -1001,3 +1001,5 @@
+ #############################
+ # For casefolding_remover
+ /system/bin/casefolding_remover u:object_r:casefolding_remover_exec:s0
++/system/bin/q25_trackpad_helper u:object_r:q25_trackpad_exec:s0
++/dev/socket/q25trackpad u:object_r:q25_trackpad_socket:s0
+diff --git a/private/genfs_contexts b/private/genfs_contexts
+index 8bbbfd8b4..f18051092 100644
+--- a/private/genfs_contexts
++++ b/private/genfs_contexts
+@@ -115,6 +115,7 @@ genfscon proc /version u:object_r:proc_version:s0
+ genfscon proc /vmallocinfo u:object_r:proc_vmallocinfo:s0
+ genfscon proc /vmstat u:object_r:proc_vmstat:s0
+ genfscon proc /zoneinfo u:object_r:proc_zoneinfo:s0
++genfscon proc /q20_switch_key_mouse u:object_r:proc_q20_switch:s0
+ genfscon proc /vendor_sched u:object_r:proc_vendor_sched:s0
+ 
+ genfscon fusectl / u:object_r:fusectlfs:s0
+diff --git a/private/q25_trackpad.te b/private/q25_trackpad.te
+new file mode 100644
+index 000000000..f58cf7730
+--- /dev/null
++++ b/private/q25_trackpad.te
+@@ -0,0 +1,23 @@
++# Q25 trackpad input daemon.
++type q25_trackpad, domain, coredomain, mlstrustedsubject;
++type q25_trackpad_exec, exec_type, file_type, system_file_type;
++type q25_trackpad_socket, file_type, coredomain_socket, mlstrustedobject;
++
++init_daemon_domain(q25_trackpad)
++
++# Init creates and listens on the control socket before exec'ing the daemon.
++allow init q25_trackpad:unix_stream_socket { create bind listen };
++
++allow q25_trackpad input_device:dir r_dir_perms;
++allow q25_trackpad input_device:chr_file rw_file_perms;
++allow q25_trackpad uhid_device:chr_file rw_file_perms;
++allow q25_trackpad proc_q20_switch:file rw_file_perms;
++
++allow q25_trackpad q25_trackpad:unix_stream_socket { read write accept getattr };
++
++# The platform-signed Q25Trackpad app talks to the daemon.
++allow platform_app_all q25_trackpad_socket:sock_file write;
++allow platform_app_all q25_trackpad:unix_stream_socket { connectto read write getattr ioctl };
++
++# Let adb shell inspect the active mode (userdebug).
++allow shell proc_q20_switch:file r_file_perms;
+-- 
+2.43.0
+

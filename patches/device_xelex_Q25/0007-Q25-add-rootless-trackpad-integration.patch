@@ -1,0 +1,1993 @@
+From 1856ab65c47a2063ce1d67505cf35fa48c5db879 Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Sun, 20 Dec 2026 10:52:38 +0000
+Subject: [PATCH] Q25: add rootless trackpad integration
+
+Install the platform-signed Q25Trackpad service and the privileged
+q25_trackpad_helper daemon that owns the bbqX0kbd mode control and
+translates the grabbed Q25_keyboard trackpad into virtual mouse,
+keyboard and touch devices. Add the virtual keyboard IDC, keep the
+physical keyboard IDC in pointer mode, and add the Trackpad tile to the
+SystemUI default tile set.
+
+Change-Id: Ia88ddffb7434b051b492607667576455aae4f052
+---
+ configs/idc/Q25VirtualKeyboard.idc            |    5 +
+ configs/idc/Q25_keyboard.idc                  |    2 +-
+ device.mk                                     |   10 +
+ .../SystemUIOverlay/res/values/config.xml     |    6 +
+ trackpad/Android.bp                           |   24 +
+ trackpad/AndroidManifest.xml                  |   32 +
+ trackpad/native/q25_trackpad_helper.cpp       | 1189 +++++++++++++++++
+ .../privapp-permissions-org.q25.trackpad.xml  |    9 +
+ trackpad/q25_trackpad.rc                      |    6 +
+ trackpad/res/values/strings.xml               |    5 +
+ .../src/org/q25/trackpad/BootReceiver.java    |   24 +
+ .../src/org/q25/trackpad/TrackpadKeys.java    |  107 ++
+ .../src/org/q25/trackpad/TrackpadService.java |  446 +++++++
+ 13 files changed, 1864 insertions(+), 1 deletion(-)
+ create mode 100644 configs/idc/Q25VirtualKeyboard.idc
+ create mode 100644 resource-overlay/SystemUIOverlay/res/values/config.xml
+ create mode 100644 trackpad/Android.bp
+ create mode 100644 trackpad/AndroidManifest.xml
+ create mode 100644 trackpad/native/q25_trackpad_helper.cpp
+ create mode 100644 trackpad/privapp-permissions-org.q25.trackpad.xml
+ create mode 100644 trackpad/q25_trackpad.rc
+ create mode 100644 trackpad/res/values/strings.xml
+ create mode 100644 trackpad/src/org/q25/trackpad/BootReceiver.java
+ create mode 100644 trackpad/src/org/q25/trackpad/TrackpadKeys.java
+ create mode 100644 trackpad/src/org/q25/trackpad/TrackpadService.java
+
+diff --git a/configs/idc/Q25VirtualKeyboard.idc b/configs/idc/Q25VirtualKeyboard.idc
+new file mode 100644
+index 0000000..2d88daf
+--- /dev/null
++++ b/configs/idc/Q25VirtualKeyboard.idc
+@@ -0,0 +1,5 @@
++# Q25 virtual keyboard created by q25_trackpad_helper.
++keyboard.layout = Q25_keyboard
++keyboard.characterMap = Q25_keyboard
++device.internal = 1
++keyboard.builtIn = 1
+diff --git a/configs/idc/Q25_keyboard.idc b/configs/idc/Q25_keyboard.idc
+index f6a2619..40955bf 100644
+--- a/configs/idc/Q25_keyboard.idc
++++ b/configs/idc/Q25_keyboard.idc
+@@ -23,4 +23,4 @@ keyboard.characterMap = Q25_keyboard
+ device.internal = 1
+ keyboard.builtIn = 1
+ 
+-cursor.mode = navigation
++cursor.mode = pointer
+diff --git a/device.mk b/device.mk
+index 26a18b6..318c8c3 100644
+--- a/device.mk
++++ b/device.mk
+@@ -57,6 +57,16 @@ PRODUCT_PACKAGES += \
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/permissions/app.grapheneos.networklocation.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/default-permissions/app.grapheneos.networklocation.xml
+ 
++
++# Q25 trackpad
++PRODUCT_PACKAGES += \
++    Q25Trackpad \
++    q25_trackpad_helper
++
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/trackpad/q25_trackpad.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/q25_trackpad.rc \
++    $(LOCAL_PATH)/configs/idc/Q25VirtualKeyboard.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Q25VirtualKeyboard.idc
++
+ # Soong namespaces
+ PRODUCT_SOONG_NAMESPACES += \
+     $(LOCAL_PATH)
+diff --git a/resource-overlay/SystemUIOverlay/res/values/config.xml b/resource-overlay/SystemUIOverlay/res/values/config.xml
+new file mode 100644
+index 0000000..97675fb
+--- /dev/null
++++ b/resource-overlay/SystemUIOverlay/res/values/config.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="quick_settings_tiles_default" translatable="false">internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery,custom(com.android.settings/.q25trackpad.TrackpadTileService)</string>
++    <string name="quick_settings_tiles_default_split" translatable="false">wifi,bt,cell,cast,dnd,wallet,airplane,rotation,flashlight,battery,alarm,controls,screenrecord,custom(com.android.settings/.q25trackpad.TrackpadTileService)</string>
++</resources>
+diff --git a/trackpad/Android.bp b/trackpad/Android.bp
+new file mode 100644
+index 0000000..317ad73
+--- /dev/null
++++ b/trackpad/Android.bp
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: Apache-2.0
++
++android_app {
++    name: "Q25Trackpad",
++    srcs: ["src/**/*.java"],
++    resource_dirs: ["res"],
++    manifest: "AndroidManifest.xml",
++    platform_apis: true,
++    certificate: "platform",
++    system_ext_specific: true,
++    privileged: true,
++    privapp_allowlist: "privapp-permissions-org.q25.trackpad.xml",
++    optimize: {
++        enabled: true,
++    },
++}
++
++cc_binary {
++    name: "q25_trackpad_helper",
++    srcs: ["native/q25_trackpad_helper.cpp"],
++    cpp_std: "c++17",
++    shared_libs: ["liblog"],
++    cflags: ["-Wall", "-Wno-unused-function"],
++}
+diff --git a/trackpad/AndroidManifest.xml b/trackpad/AndroidManifest.xml
+new file mode 100644
+index 0000000..3c6d921
+--- /dev/null
++++ b/trackpad/AndroidManifest.xml
+@@ -0,0 +1,32 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="org.q25.trackpad">
++
++    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
++    <uses-permission android:name="android.permission.VIBRATE" />
++    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
++    <uses-permission android:name="android.permission.REAL_GET_TASKS" />
++
++    <application
++        android:label="@string/app_name"
++        android:allowBackup="false"
++        android:persistent="true"
++        android:theme="@android:style/Theme.DeviceDefault">
++
++        <service
++            android:name=".TrackpadService"
++            android:exported="false"
++            android:stopWithTask="false" />
++
++        <receiver
++            android:name=".BootReceiver"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.BOOT_COMPLETED" />
++                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
++            </intent-filter>
++        </receiver>
++    </application>
++</manifest>
+diff --git a/trackpad/native/q25_trackpad_helper.cpp b/trackpad/native/q25_trackpad_helper.cpp
+new file mode 100644
+index 0000000..9d43603
+--- /dev/null
++++ b/trackpad/native/q25_trackpad_helper.cpp
+@@ -0,0 +1,1189 @@
++// SPDX-License-Identifier: Apache-2.0
++//
++// Q25 trackpad input daemon.
++//
++// Owns /proc/q20_switch_key_mouse, grabs Q25_keyboard while a client is
++// connected and the screen is awake, and translates the physical trackpad and
++// keyboard into virtual uinput devices.  The Java TrackpadService sends a
++// CONFIG line whenever settings/mode/foreground app changes and receives
++// SWITCH lines for the Right Shift + trackpad-button hold chord.
++
++#include <android/log.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/input.h>
++#include <linux/uinput.h>
++#include <poll.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/socket.h>
++#include <sys/types.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <atomic>
++#include <string>
++
++namespace {
++
++constexpr const char* kLogTag = "Q25TrackpadHelper";
++constexpr int kTouchIdleTimeoutMs = 42;
++constexpr int kPollTimeoutMs = 10;
++constexpr int kTouchActivationThresholdPx = 96;
++constexpr int kMinInitialDragPx = 26;
++constexpr int kClutchVerticalActivationThresholdUnits = 8;
++constexpr int kClutchHorizontalActivationThresholdUnits = 12;
++constexpr float kEdgeMarginRatio = 0.18f;
++constexpr int kMinEdgeMarginPx = 96;
++constexpr float kTouchAnchorYRatio = 0.5f;
++constexpr int kScrollKeyThrottleMs = 35;
++constexpr int kScrollBasePercent = 5;
++constexpr int kScrollGestureMinDurationMs = 32;
++constexpr int kScrollGestureStepDurationMs = 10;
++constexpr int kScrollGestureMaxDurationMs = 64;
++constexpr int kScrollGestureBatchSteps = 3;
++constexpr int kScrollMaxPendingSteps = 12;
++constexpr int kScrollMinMoves = 3;
++
++enum Mode {
++    MODE_MOUSE = 0,
++    MODE_KEYBOARD = 1,
++    MODE_SCROLL = 2,
++    MODE_DIRECT = 3,
++};
++
++struct Config {
++    int mode = MODE_KEYBOARD;
++    bool suspend = true;
++    int chord_ms = 1500;
++    int width = 720;
++    int height = 720;
++
++    bool clutch = false;
++    float clutch_scale = 6.0f;
++    bool clutch_inv_v = false;
++    bool clutch_horizontal = false;
++    bool clutch_inv_h = false;
++    bool clutch_auto = false;
++    int clutch_step = 2;
++    int clutch_ms = 28;
++
++    int scroll_steps = 2;
++    bool scroll_horizontal = false;
++    bool scroll_inv_v = false;
++    bool scroll_inv_h = false;
++
++    float direct_scale = 6.0f;
++    bool direct_horizontal = false;
++    bool direct_inv_v = false;
++    bool direct_inv_h = false;
++
++    float cursor_scale = 1.0f;
++};
++
++struct TouchConfig {
++    int width = 720;
++    int height = 720;
++    float scale = 6.0f;
++    bool horizontal_enabled = true;
++    bool invert_vertical = false;
++    bool invert_horizontal = false;
++};
++
++struct TouchState {
++    bool active = false;
++    int x = 0;
++    int y = 0;
++    int tracking_id = 1;
++    int last_motion_ms = 0;
++    int pending_activation_dx = 0;
++    int pending_activation_dy = 0;
++    int last_vertical_sign = 0;
++};
++
++struct ScrollGestureState {
++    bool active = false;
++    int start_x = 0;
++    int start_y = 0;
++    int end_x = 0;
++    int end_y = 0;
++    int started_ms = 0;
++    int duration_ms = 0;
++    int total_moves = 0;
++    int moves_sent = 0;
++};
++
++std::atomic<bool> g_running(true);
++Config g_cfg;
++int g_listen_fd = -1;
++int g_client_fd = -1;
++std::string g_client_buf;
++
++int g_input_fd = -1;
++int g_keyboard_fd = -1;
++int g_touch_fd = -1;
++int g_mouse_fd = -1;
++bool g_active = false;
++int g_proc_mode = -1;
++
++int g_pending_scan = -1;
++int g_pending_dx = 0;
++int g_pending_dy = 0;
++
++bool g_right_shift = false;
++bool g_trackpad_button = false;
++bool g_chord_candidate = false;
++bool g_chord_triggered = false;
++bool g_suppress_button_up = false;
++int g_chord_start_ms = 0;
++
++bool g_clutch_pressed = false;
++bool g_clutch_scrolling = false;
++int g_clutch_anchor_x = 0;
++int g_clutch_anchor_y = 0;
++int g_clutch_pending_dx = 0;
++int g_clutch_pending_dy = 0;
++bool g_clutch_horizontal_axis = false;
++int g_clutch_dir_x = 0;
++int g_clutch_dir_y = 0;
++int g_clutch_last_auto_ms = 0;
++
++TouchState g_direct_touch;
++TouchState g_scroll_touch;
++TouchState g_clutch_touch;
++ScrollGestureState g_scroll_gesture;
++int g_scroll_pending_x = 0;
++int g_scroll_pending_y = 0;
++int g_last_scroll_key_ms = 0;
++int g_active_since_ms = 0;
++
++int NowMonotonicMs() {
++    timespec ts{};
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return static_cast<int>(ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL);
++}
++
++void HandleSignal(int) { g_running.store(false); }
++
++bool EmitEvent(int fd, __u16 type, __u16 code, __s32 value) {
++    if (fd < 0) return false;
++    input_event ev{};
++    ev.type = type;
++    ev.code = code;
++    ev.value = value;
++    return write(fd, &ev, sizeof(ev)) == static_cast<ssize_t>(sizeof(ev));
++}
++
++bool EmitKeyboardEvent(__u16 type, __u16 code, __s32 value) {
++    return EmitEvent(g_keyboard_fd, type, code, value);
++}
++
++bool EmitTouchEvent(__u16 type, __u16 code, __s32 value) {
++    return EmitEvent(g_touch_fd, type, code, value);
++}
++
++bool EmitMouseEvent(__u16 type, __u16 code, __s32 value) {
++    return EmitEvent(g_mouse_fd, type, code, value);
++}
++
++bool ConfigureAbs(int fd, __u16 code, int min, int max) {
++    uinput_abs_setup setup{};
++    setup.code = code;
++    setup.absinfo.minimum = min;
++    setup.absinfo.maximum = max;
++    setup.absinfo.value = 0;
++    return ioctl(fd, UI_ABS_SETUP, &setup) == 0;
++}
++
++void DestroyUinputDevice(int* fd) {
++    if (*fd >= 0) {
++        ioctl(*fd, UI_DEV_DESTROY);
++        close(*fd);
++        *fd = -1;
++    }
++}
++
++bool CreateUinputKeyboard() {
++    g_keyboard_fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
++    if (g_keyboard_fd < 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "open keyboard uinput failed: %s",
++                            strerror(errno));
++        return false;
++    }
++    ioctl(g_keyboard_fd, UI_SET_EVBIT, EV_KEY);
++    ioctl(g_keyboard_fd, UI_SET_EVBIT, EV_MSC);
++    ioctl(g_keyboard_fd, UI_SET_EVBIT, EV_REP);
++    ioctl(g_keyboard_fd, UI_SET_EVBIT, EV_SYN);
++    ioctl(g_keyboard_fd, UI_SET_MSCBIT, MSC_SCAN);
++    for (int code = 0; code <= KEY_MAX; ++code) {
++        ioctl(g_keyboard_fd, UI_SET_KEYBIT, code);
++    }
++    for (int code = BTN_MISC; code <= BTN_TASK; ++code) {
++        ioctl(g_keyboard_fd, UI_SET_KEYBIT, code);
++    }
++
++    uinput_setup setup{};
++    snprintf(setup.name, UINPUT_MAX_NAME_SIZE, "Q25VirtualKeyboard");
++    setup.id.bustype = BUS_HOST;
++    setup.id.vendor = 0x0001;
++    setup.id.product = 0x0001;
++    setup.id.version = 1;
++    if (ioctl(g_keyboard_fd, UI_DEV_SETUP, &setup) != 0 ||
++        ioctl(g_keyboard_fd, UI_DEV_CREATE) != 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "keyboard uinput create failed: %s",
++                            strerror(errno));
++        DestroyUinputDevice(&g_keyboard_fd);
++        return false;
++    }
++    usleep(100000);
++    return true;
++}
++
++bool CreateUinputTouchscreen() {
++    if (g_cfg.width <= 0 || g_cfg.height <= 0) return false;
++    g_touch_fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
++    if (g_touch_fd < 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "open touch uinput failed: %s",
++                            strerror(errno));
++        return false;
++    }
++    ioctl(g_touch_fd, UI_SET_EVBIT, EV_KEY);
++    ioctl(g_touch_fd, UI_SET_EVBIT, EV_ABS);
++    ioctl(g_touch_fd, UI_SET_EVBIT, EV_SYN);
++    ioctl(g_touch_fd, UI_SET_KEYBIT, BTN_TOUCH);
++    ioctl(g_touch_fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT);
++    ioctl(g_touch_fd, UI_SET_ABSBIT, ABS_MT_SLOT);
++    ioctl(g_touch_fd, UI_SET_ABSBIT, ABS_MT_TRACKING_ID);
++    ioctl(g_touch_fd, UI_SET_ABSBIT, ABS_MT_POSITION_X);
++    ioctl(g_touch_fd, UI_SET_ABSBIT, ABS_MT_POSITION_Y);
++    ioctl(g_touch_fd, UI_SET_ABSBIT, ABS_MT_TOUCH_MAJOR);
++
++    if (!ConfigureAbs(g_touch_fd, ABS_MT_SLOT, 0, 1) ||
++        !ConfigureAbs(g_touch_fd, ABS_MT_TRACKING_ID, -1, 65535) ||
++        !ConfigureAbs(g_touch_fd, ABS_MT_POSITION_X, 0, g_cfg.width - 1) ||
++        !ConfigureAbs(g_touch_fd, ABS_MT_POSITION_Y, 0, g_cfg.height - 1) ||
++        !ConfigureAbs(g_touch_fd, ABS_MT_TOUCH_MAJOR, 0, 8)) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "touch abs setup failed: %s",
++                            strerror(errno));
++        DestroyUinputDevice(&g_touch_fd);
++        return false;
++    }
++
++    uinput_setup setup{};
++    snprintf(setup.name, UINPUT_MAX_NAME_SIZE, "Q25VirtualTouch");
++    setup.id.bustype = BUS_VIRTUAL;
++    setup.id.vendor = 0x18d1;
++    setup.id.product = 0x4ee8;
++    setup.id.version = 1;
++    if (ioctl(g_touch_fd, UI_DEV_SETUP, &setup) != 0 ||
++        ioctl(g_touch_fd, UI_DEV_CREATE) != 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "touch uinput create failed: %s",
++                            strerror(errno));
++        DestroyUinputDevice(&g_touch_fd);
++        return false;
++    }
++    usleep(120000);
++    return true;
++}
++
++bool CreateUinputMouse() {
++    g_mouse_fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
++    if (g_mouse_fd < 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "open mouse uinput failed: %s",
++                            strerror(errno));
++        return false;
++    }
++    ioctl(g_mouse_fd, UI_SET_EVBIT, EV_KEY);
++    ioctl(g_mouse_fd, UI_SET_EVBIT, EV_SYN);
++    ioctl(g_mouse_fd, UI_SET_KEYBIT, BTN_MOUSE);
++    ioctl(g_mouse_fd, UI_SET_KEYBIT, BTN_RIGHT);
++    ioctl(g_mouse_fd, UI_SET_EVBIT, EV_REL);
++    ioctl(g_mouse_fd, UI_SET_RELBIT, REL_X);
++    ioctl(g_mouse_fd, UI_SET_RELBIT, REL_Y);
++
++    uinput_setup setup{};
++    snprintf(setup.name, UINPUT_MAX_NAME_SIZE, "Q25VirtualMouse");
++    setup.id.bustype = BUS_VIRTUAL;
++    setup.id.vendor = 0x18d1;
++    setup.id.product = 0x4ee9;
++    setup.id.version = 1;
++    if (ioctl(g_mouse_fd, UI_DEV_SETUP, &setup) != 0 ||
++        ioctl(g_mouse_fd, UI_DEV_CREATE) != 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "mouse uinput create failed: %s",
++                            strerror(errno));
++        DestroyUinputDevice(&g_mouse_fd);
++        return false;
++    }
++    usleep(100000);
++    return true;
++}
++
++void EmitTouchFrame(int x, int y, int tracking_id, bool down) {
++    EmitTouchEvent(EV_ABS, ABS_MT_SLOT, 0);
++    if (down) {
++        EmitTouchEvent(EV_ABS, ABS_MT_TRACKING_ID, tracking_id);
++        EmitTouchEvent(EV_ABS, ABS_MT_POSITION_X, x);
++        EmitTouchEvent(EV_ABS, ABS_MT_POSITION_Y, y);
++        EmitTouchEvent(EV_ABS, ABS_MT_TOUCH_MAJOR, 4);
++        EmitTouchEvent(EV_KEY, BTN_TOUCH, 1);
++    } else {
++        EmitTouchEvent(EV_ABS, ABS_MT_TRACKING_ID, -1);
++        EmitTouchEvent(EV_KEY, BTN_TOUCH, 0);
++    }
++    EmitTouchEvent(EV_SYN, SYN_REPORT, 0);
++}
++
++void TouchDown(TouchState* state, int x, int y) {
++    state->active = true;
++    state->x = x;
++    state->y = y;
++    state->pending_activation_dx = 0;
++    state->pending_activation_dy = 0;
++    EmitTouchFrame(x, y, state->tracking_id++, true);
++}
++
++void TouchMove(TouchState* state, int x, int y) {
++    state->x = x;
++    state->y = y;
++    EmitTouchEvent(EV_ABS, ABS_MT_SLOT, 0);
++    EmitTouchEvent(EV_ABS, ABS_MT_POSITION_X, x);
++    EmitTouchEvent(EV_ABS, ABS_MT_POSITION_Y, y);
++    EmitTouchEvent(EV_ABS, ABS_MT_TOUCH_MAJOR, 4);
++    EmitTouchEvent(EV_SYN, SYN_REPORT, 0);
++}
++
++void TouchUp(TouchState* state) {
++    if (!state->active) return;
++    EmitTouchFrame(state->x, state->y, 0, false);
++    state->active = false;
++    state->pending_activation_dx = 0;
++    state->pending_activation_dy = 0;
++    state->last_vertical_sign = 0;
++}
++
++int Clamp(int value, int min, int max) {
++    if (value < min) return min;
++    if (value > max) return max;
++    return value;
++}
++
++int ComputeAnchorY(const TouchConfig& config) {
++    const int anchor_y = static_cast<int>(config.height * kTouchAnchorYRatio);
++    return Clamp(anchor_y, kMinEdgeMarginPx, config.height - kMinEdgeMarginPx);
++}
++
++void RecenterTouch(TouchState* state, const TouchConfig& config) {
++    TouchUp(state);
++    TouchDown(state, config.width / 2, ComputeAnchorY(config));
++}
++
++void RecenterTouchAt(TouchState* state, int x, int y) {
++    TouchUp(state);
++    TouchDown(state, x, y);
++}
++
++void HandleMotion(const TouchConfig& config, TouchState* state, int dx, int dy) {
++    if (dx == 0 && dy == 0) return;
++    const int center_x = config.width / 2;
++    const int center_y = ComputeAnchorY(config);
++    const int margin_x = std::max(kMinEdgeMarginPx, static_cast<int>(config.width * kEdgeMarginRatio));
++    const int margin_y = std::max(kMinEdgeMarginPx, static_cast<int>(config.height * kEdgeMarginRatio));
++    bool just_activated = false;
++
++    if (!state->active) {
++        state->pending_activation_dx += dx;
++        state->pending_activation_dy += dy;
++        float pending_move_x = static_cast<float>(state->pending_activation_dx) * config.scale;
++        float pending_move_y = static_cast<float>(state->pending_activation_dy) * config.scale;
++        if (!config.horizontal_enabled) pending_move_x = 0.0f;
++        if (std::max(std::abs(pending_move_x), std::abs(pending_move_y)) < kTouchActivationThresholdPx) {
++            return;
++        }
++        dx = state->pending_activation_dx;
++        dy = state->pending_activation_dy;
++        TouchDown(state, center_x, center_y);
++        just_activated = true;
++    }
++
++    float move_x = static_cast<float>(dx) * config.scale;
++    float move_y = static_cast<float>(dy) * config.scale;
++    if (!config.horizontal_enabled) move_x = 0.0f;
++    if (config.invert_horizontal) move_x = -move_x;
++    if (config.invert_vertical) move_y = -move_y;
++    if (just_activated) {
++        if (std::abs(move_y) >= std::abs(move_x) && move_y != 0.0f &&
++            std::abs(move_y) < kMinInitialDragPx) {
++            move_y = move_y > 0.0f ? static_cast<float>(kMinInitialDragPx)
++                                   : static_cast<float>(-kMinInitialDragPx);
++        } else if (move_x != 0.0f && std::abs(move_x) < kMinInitialDragPx) {
++            move_x = move_x > 0.0f ? static_cast<float>(kMinInitialDragPx)
++                                   : static_cast<float>(-kMinInitialDragPx);
++        }
++    }
++
++    int vertical_sign = 0;
++    if (move_y > 0.0f) vertical_sign = 1;
++    else if (move_y < 0.0f) vertical_sign = -1;
++    if (state->active && vertical_sign != 0 && state->last_vertical_sign != 0 &&
++        vertical_sign != state->last_vertical_sign) {
++        RecenterTouch(state, config);
++    }
++    if (vertical_sign != 0) state->last_vertical_sign = vertical_sign;
++
++    const int next_x = Clamp(state->x + static_cast<int>(move_x), margin_x, config.width - margin_x);
++    const int next_y = Clamp(state->y + static_cast<int>(move_y), margin_y, config.height - margin_y);
++    if (next_x == state->x && next_y == state->y) {
++        state->last_motion_ms = NowMonotonicMs();
++        return;
++    }
++    TouchMove(state, next_x, next_y);
++    state->last_motion_ms = NowMonotonicMs();
++    const bool near_edge = next_x <= margin_x || next_x >= (config.width - margin_x) ||
++                           next_y <= margin_y || next_y >= (config.height - margin_y);
++    if (near_edge) {
++        RecenterTouch(state, config);
++        state->last_motion_ms = NowMonotonicMs();
++    }
++}
++
++void HandleClutchMotion(const TouchConfig& config, TouchState* state, int anchor_x, int anchor_y,
++                        int dx, int dy, bool just_activated) {
++    if (dx == 0 && dy == 0) return;
++    const int margin_x = std::max(kMinEdgeMarginPx, static_cast<int>(config.width * kEdgeMarginRatio));
++    const int margin_y = std::max(kMinEdgeMarginPx, static_cast<int>(config.height * kEdgeMarginRatio));
++    if (!state->active) TouchDown(state, anchor_x, anchor_y);
++
++    float move_x = config.horizontal_enabled ? static_cast<float>(dx) * config.scale : 0.0f;
++    float move_y = static_cast<float>(dy) * config.scale;
++    if (config.invert_horizontal) move_x = -move_x;
++    if (config.invert_vertical) move_y = -move_y;
++    if (just_activated && move_x != 0.0f && std::abs(move_x) < kMinInitialDragPx) {
++        move_x = move_x > 0.0f ? static_cast<float>(kMinInitialDragPx)
++                               : static_cast<float>(-kMinInitialDragPx);
++    }
++    if (just_activated && move_y != 0.0f && std::abs(move_y) < kMinInitialDragPx) {
++        move_y = move_y > 0.0f ? static_cast<float>(kMinInitialDragPx)
++                               : static_cast<float>(-kMinInitialDragPx);
++    }
++    const int next_x = Clamp(state->x + static_cast<int>(move_x), margin_x, config.width - margin_x);
++    const int next_y = Clamp(state->y + static_cast<int>(move_y), margin_y, config.height - margin_y);
++    if (next_x == state->x && next_y == state->y) {
++        RecenterTouchAt(state, anchor_x, anchor_y);
++        state->last_motion_ms = NowMonotonicMs();
++        return;
++    }
++    TouchMove(state, next_x, next_y);
++    state->last_motion_ms = NowMonotonicMs();
++    if (next_x <= margin_x || next_x >= (config.width - margin_x) ||
++        next_y <= margin_y || next_y >= (config.height - margin_y)) {
++        RecenterTouchAt(state, anchor_x, anchor_y);
++        state->last_motion_ms = NowMonotonicMs();
++    }
++}
++
++TouchConfig CurrentDirectConfig() {
++    TouchConfig tc;
++    tc.width = g_cfg.width;
++    tc.height = g_cfg.height;
++    tc.scale = g_cfg.direct_scale;
++    tc.horizontal_enabled = g_cfg.direct_horizontal;
++    tc.invert_vertical = g_cfg.direct_inv_v;
++    tc.invert_horizontal = g_cfg.direct_inv_h;
++    return tc;
++}
++
++TouchConfig CurrentClutchConfig() {
++    TouchConfig tc;
++    tc.width = g_cfg.width;
++    tc.height = g_cfg.height;
++    tc.scale = g_cfg.clutch_scale;
++    tc.horizontal_enabled = g_cfg.clutch_horizontal;
++    tc.invert_vertical = g_cfg.clutch_inv_v;
++    tc.invert_horizontal = g_cfg.clutch_inv_h;
++    return tc;
++}
++
++void WriteProcMode(int mode) {
++    int desired = (mode == MODE_KEYBOARD || mode == MODE_SCROLL) ? 1 : 0;
++    if (desired == g_proc_mode) return;
++    int fd = open("/proc/q20_switch_key_mouse", O_WRONLY);
++    if (fd < 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "open q20_switch_key_mouse: %s",
++                            strerror(errno));
++        return;
++    }
++    const char value = desired ? '1' : '0';
++    if (write(fd, &value, 1) != 1) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "write q20_switch_key_mouse: %s",
++                            strerror(errno));
++    } else {
++        g_proc_mode = desired;
++    }
++    close(fd);
++}
++
++int FindQ25Keyboard() {
++    for (int i = 0; i < 32; ++i) {
++        char path[64];
++        snprintf(path, sizeof(path), "/dev/input/event%d", i);
++        int fd = open(path, O_RDONLY | O_NONBLOCK);
++        if (fd < 0) continue;
++        char name[80] = {};
++        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 &&
++            strcmp(name, "Q25_keyboard") == 0) {
++            return fd;
++        }
++        close(fd);
++    }
++    return -1;
++}
++
++void ReleaseGrab() {
++    if (g_input_fd >= 0) {
++        ioctl(g_input_fd, EVIOCGRAB, 0);
++        close(g_input_fd);
++        g_input_fd = -1;
++    }
++}
++
++void ResetScrollGesture() {
++    if (g_scroll_touch.active) TouchUp(&g_scroll_touch);
++    g_scroll_gesture = ScrollGestureState{};
++    g_scroll_pending_x = 0;
++    g_scroll_pending_y = 0;
++}
++
++void ResetRuntimeState() {
++    TouchUp(&g_direct_touch);
++    ResetScrollGesture();
++    TouchUp(&g_clutch_touch);
++    if (g_clutch_pressed && g_mouse_fd >= 0) {
++        EmitMouseEvent(EV_KEY, BTN_MOUSE, 0);
++        EmitMouseEvent(EV_SYN, SYN_REPORT, 0);
++    }
++    g_clutch_pressed = false;
++    g_clutch_scrolling = false;
++    g_clutch_pending_dx = 0;
++    g_clutch_pending_dy = 0;
++    g_clutch_dir_x = 0;
++    g_clutch_dir_y = 0;
++    g_clutch_horizontal_axis = false;
++    g_clutch_last_auto_ms = 0;
++    g_pending_dx = 0;
++    g_pending_dy = 0;
++    g_pending_scan = -1;
++    g_trackpad_button = false;
++    g_suppress_button_up = false;
++    g_chord_candidate = false;
++    g_chord_triggered = false;
++    g_right_shift = false;
++    g_last_scroll_key_ms = 0;
++}
++
++void ReleaseInput() {
++    if (!g_active) return;
++    ResetRuntimeState();
++    ReleaseGrab();
++    DestroyUinputDevice(&g_keyboard_fd);
++    DestroyUinputDevice(&g_touch_fd);
++    DestroyUinputDevice(&g_mouse_fd);
++    g_active = false;
++}
++
++bool EnsureInput() {
++    if (g_active) return true;
++    g_input_fd = FindQ25Keyboard();
++    if (g_input_fd < 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Q25_keyboard not found");
++        return false;
++    }
++    if (!CreateUinputKeyboard() || !CreateUinputTouchscreen() || !CreateUinputMouse()) {
++        ReleaseGrab();
++        DestroyUinputDevice(&g_keyboard_fd);
++        DestroyUinputDevice(&g_touch_fd);
++        DestroyUinputDevice(&g_mouse_fd);
++        return false;
++    }
++    if (ioctl(g_input_fd, EVIOCGRAB, 1) != 0) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "EVIOCGRAB failed: %s", strerror(errno));
++        ReleaseGrab();
++        DestroyUinputDevice(&g_keyboard_fd);
++        DestroyUinputDevice(&g_touch_fd);
++        DestroyUinputDevice(&g_mouse_fd);
++        return false;
++    }
++    g_active = true;
++    g_active_since_ms = NowMonotonicMs();
++    g_pending_dx = 0;
++    g_pending_dy = 0;
++    g_pending_scan = -1;
++    return true;
++}
++
++bool SendClientLine(const char* line) {
++    if (g_client_fd < 0) return false;
++    size_t len = strlen(line);
++    size_t sent = 0;
++    while (sent < len) {
++        ssize_t n = send(g_client_fd, line + sent, len - sent, MSG_NOSIGNAL);
++        if (n > 0) {
++            sent += n;
++        } else if (n < 0 && errno == EINTR) {
++            continue;
++        } else {
++            return false;
++        }
++    }
++    return true;
++}
++
++void ForwardKey(int code, int value, int scan) {
++    if (g_keyboard_fd < 0) return;
++    if (scan >= 0) EmitKeyboardEvent(EV_MSC, MSC_SCAN, scan);
++    EmitKeyboardEvent(EV_KEY, code, value);
++    EmitKeyboardEvent(EV_SYN, SYN_REPORT, 0);
++}
++
++void ForwardMouseButton(int code, int value) {
++    if (g_mouse_fd < 0) return;
++    EmitMouseEvent(EV_KEY, code, value);
++    EmitMouseEvent(EV_SYN, SYN_REPORT, 0);
++}
++
++void TriggerScrollKey(int code) {
++    const int now = NowMonotonicMs();
++    if (now - g_last_scroll_key_ms < kScrollKeyThrottleMs) return;
++    const bool horizontal = (code == KEY_LEFT || code == KEY_RIGHT);
++    if (horizontal && !g_cfg.scroll_horizontal) return;
++    int direction = 0;
++    switch (code) {
++        case KEY_UP: direction = -1; break;
++        case KEY_DOWN: direction = 1; break;
++        case KEY_LEFT: direction = -1; break;
++        case KEY_RIGHT: direction = 1; break;
++        default: return;
++    }
++    g_last_scroll_key_ms = now;
++    if (!horizontal && g_cfg.scroll_inv_v) direction = -direction;
++    if (horizontal && g_cfg.scroll_inv_h) direction = -direction;
++    const int delta = direction * std::max(1, g_cfg.scroll_steps);
++    if (horizontal) {
++        g_scroll_pending_x = Clamp(g_scroll_pending_x + delta,
++                                   -kScrollMaxPendingSteps, kScrollMaxPendingSteps);
++    } else {
++        g_scroll_pending_y = Clamp(g_scroll_pending_y + delta,
++                                   -kScrollMaxPendingSteps, kScrollMaxPendingSteps);
++    }
++}
++
++bool StartScrollGesture(int now) {
++    if (g_scroll_pending_y == 0 && g_scroll_pending_x == 0) return false;
++    const bool vertical = g_scroll_pending_y != 0;
++    int* pending = vertical ? &g_scroll_pending_y : &g_scroll_pending_x;
++    const int signed_steps = *pending;
++    const int steps = std::min(std::abs(signed_steps), kScrollGestureBatchSteps);
++    const int direction = signed_steps > 0 ? 1 : -1;
++    *pending -= direction * steps;
++
++    const int axis_size = vertical ? g_cfg.height : g_cfg.width;
++    const int base = std::max(1, (axis_size * kScrollBasePercent) / 100);
++    const int delta = direction * steps * base;
++    int start_x = g_cfg.width / 2;
++    int start_y = g_cfg.height / 2;
++    int end_x = start_x;
++    int end_y = start_y;
++    if (vertical) {
++        start_y = Clamp(start_y - delta / 2, 0, std::max(0, g_cfg.height - 1));
++        end_y = Clamp(start_y + delta, 0, std::max(0, g_cfg.height - 1));
++    } else {
++        start_x = Clamp(start_x - delta / 2, 0, std::max(0, g_cfg.width - 1));
++        end_x = Clamp(start_x + delta, 0, std::max(0, g_cfg.width - 1));
++    }
++
++    g_scroll_gesture.active = true;
++    g_scroll_gesture.start_x = start_x;
++    g_scroll_gesture.start_y = start_y;
++    g_scroll_gesture.end_x = end_x;
++    g_scroll_gesture.end_y = end_y;
++    g_scroll_gesture.started_ms = now;
++    g_scroll_gesture.duration_ms =
++            std::min(kScrollGestureMinDurationMs + (steps - 1) * kScrollGestureStepDurationMs,
++                     kScrollGestureMaxDurationMs);
++    g_scroll_gesture.total_moves =
++            std::max(kScrollMinMoves, g_scroll_gesture.duration_ms / kPollTimeoutMs);
++    g_scroll_gesture.moves_sent = 0;
++    TouchDown(&g_scroll_touch, start_x, start_y);
++    return true;
++}
++
++void UpdateScrollGesture(int now) {
++    if (!g_active) return;
++    if (!g_scroll_gesture.active && !StartScrollGesture(now)) return;
++    ScrollGestureState& gesture = g_scroll_gesture;
++    while (gesture.active && gesture.moves_sent < gesture.total_moves) {
++        const int due_ms = gesture.started_ms +
++                (gesture.duration_ms * (gesture.moves_sent + 1)) / gesture.total_moves;
++        if (now < due_ms) break;
++        ++gesture.moves_sent;
++        const int x = gesture.start_x +
++                ((gesture.end_x - gesture.start_x) * gesture.moves_sent) / gesture.total_moves;
++        const int y = gesture.start_y +
++                ((gesture.end_y - gesture.start_y) * gesture.moves_sent) / gesture.total_moves;
++        TouchMove(&g_scroll_touch, x, y);
++        g_scroll_touch.last_motion_ms = now;
++    }
++    if (gesture.active && now >= gesture.started_ms + gesture.duration_ms) {
++        TouchUp(&g_scroll_touch);
++        gesture.active = false;
++    }
++}
++
++void StartClutchPress(int now) {
++    const TouchConfig tc = CurrentClutchConfig();
++    g_clutch_pressed = true;
++    g_clutch_scrolling = false;
++    g_clutch_pending_dx = 0;
++    g_clutch_pending_dy = 0;
++    g_clutch_anchor_x = tc.width / 2;
++    g_clutch_anchor_y = ComputeAnchorY(tc);
++    g_clutch_horizontal_axis = false;
++    g_clutch_dir_x = 0;
++    g_clutch_dir_y = 0;
++    g_clutch_last_auto_ms = now;
++}
++
++void HandleClutchSyn(int dx, int dy, int now) {
++    if (!g_clutch_pressed) return;
++    const TouchConfig tc = CurrentClutchConfig();
++    if (dx == 0 && dy == 0) return;
++    if (tc.horizontal_enabled) g_clutch_pending_dx += dx;
++    g_clutch_pending_dy += dy;
++    const int abs_dx = tc.horizontal_enabled ? std::abs(g_clutch_pending_dx) : 0;
++    const int abs_dy = std::abs(g_clutch_pending_dy);
++    const bool horizontal_ready = tc.horizontal_enabled &&
++                                  abs_dx >= kClutchHorizontalActivationThresholdUnits &&
++                                  abs_dx > abs_dy;
++    const bool vertical_ready = abs_dy >= kClutchVerticalActivationThresholdUnits &&
++                                abs_dy >= abs_dx;
++    if (!g_clutch_scrolling && (horizontal_ready || vertical_ready)) {
++        g_clutch_scrolling = true;
++        const bool horizontal_gesture = horizontal_ready;
++        g_clutch_horizontal_axis = horizontal_gesture;
++        g_clutch_dir_x = horizontal_gesture ? (g_clutch_pending_dx > 0 ? 1 : -1) : 0;
++        g_clutch_dir_y = horizontal_gesture ? 0 : (g_clutch_pending_dy > 0 ? 1 : -1);
++        g_clutch_last_auto_ms = now;
++        HandleClutchMotion(tc, &g_clutch_touch, g_clutch_anchor_x, g_clutch_anchor_y,
++                           horizontal_gesture ? g_clutch_pending_dx : 0,
++                           horizontal_gesture ? 0 : g_clutch_pending_dy, true);
++        g_clutch_pending_dx = 0;
++        g_clutch_pending_dy = 0;
++    } else if (g_clutch_scrolling) {
++        const int axis_delta = g_clutch_horizontal_axis ? dx : dy;
++        if (axis_delta != 0) {
++            g_clutch_dir_x = g_clutch_horizontal_axis ? (axis_delta > 0 ? 1 : -1) : 0;
++            g_clutch_dir_y = g_clutch_horizontal_axis ? 0 : (axis_delta > 0 ? 1 : -1);
++            g_clutch_last_auto_ms = now;
++        }
++        HandleClutchMotion(tc, &g_clutch_touch, g_clutch_anchor_x, g_clutch_anchor_y,
++                           g_clutch_horizontal_axis ? dx : 0,
++                           g_clutch_horizontal_axis ? 0 : dy, false);
++    }
++}
++
++void FinishClutchRelease() {
++    if (!g_clutch_pressed) return;
++    if (g_clutch_scrolling) {
++        TouchUp(&g_clutch_touch);
++    } else {
++        ForwardMouseButton(BTN_MOUSE, 1);
++        ForwardMouseButton(BTN_MOUSE, 0);
++    }
++    g_clutch_pressed = false;
++    g_clutch_scrolling = false;
++    g_clutch_pending_dx = 0;
++    g_clutch_pending_dy = 0;
++    g_clutch_dir_x = 0;
++    g_clutch_dir_y = 0;
++    g_clutch_horizontal_axis = false;
++    g_clutch_last_auto_ms = 0;
++}
++
++void ApplyModeTransition() {
++    if (g_client_fd < 0 || g_cfg.suspend) {
++        ReleaseInput();
++        return;
++    }
++    if (!EnsureInput()) return;
++    WriteProcMode(g_cfg.mode);
++    // Drop touch state when switching to a different mode, but keep the
++    // trackpad-button chord latch until the physical button is released.
++    TouchUp(&g_direct_touch);
++    ResetScrollGesture();
++    TouchUp(&g_clutch_touch);
++    if (g_clutch_pressed) {
++        g_clutch_pressed = false;
++        g_clutch_scrolling = false;
++        g_clutch_pending_dx = 0;
++        g_clutch_pending_dy = 0;
++    }
++    if (!g_suppress_button_up) {
++        g_chord_candidate = false;
++        g_chord_triggered = false;
++    }
++    g_pending_dx = 0;
++    g_pending_dy = 0;
++    g_pending_scan = -1;
++    g_last_scroll_key_ms = 0;
++}
++
++void ParseConfigLine(const char* line) {
++    if (strncmp(line, "CONFIG ", 7) != 0) return;
++    char buf[1024];
++    strncpy(buf, line + 7, sizeof(buf) - 1);
++    buf[sizeof(buf) - 1] = 0;
++    Config next = g_cfg;
++    char* save = nullptr;
++    for (char* tok = strtok_r(buf, " ", &save); tok; tok = strtok_r(nullptr, " ", &save)) {
++        char* eq = strchr(tok, '=');
++        if (!eq) continue;
++        *eq = 0;
++        const char* key = tok;
++        const char* val = eq + 1;
++        if (!strcmp(key, "mode")) next.mode = atoi(val);
++        else if (!strcmp(key, "suspend")) next.suspend = atoi(val) != 0;
++        else if (!strcmp(key, "chord_ms")) next.chord_ms = atoi(val);
++        else if (!strcmp(key, "width")) next.width = atoi(val);
++        else if (!strcmp(key, "height")) next.height = atoi(val);
++        else if (!strcmp(key, "clutch")) next.clutch = atoi(val) != 0;
++        else if (!strcmp(key, "clutch_scale")) next.clutch_scale = atof(val);
++        else if (!strcmp(key, "clutch_inv_v")) next.clutch_inv_v = atoi(val) != 0;
++        else if (!strcmp(key, "clutch_h")) next.clutch_horizontal = atoi(val) != 0;
++        else if (!strcmp(key, "clutch_inv_h")) next.clutch_inv_h = atoi(val) != 0;
++        else if (!strcmp(key, "clutch_auto")) next.clutch_auto = atoi(val) != 0;
++        else if (!strcmp(key, "clutch_step")) next.clutch_step = atoi(val);
++        else if (!strcmp(key, "clutch_ms")) next.clutch_ms = atoi(val);
++        else if (!strcmp(key, "scroll_steps")) next.scroll_steps = atoi(val);
++        else if (!strcmp(key, "scroll_h")) next.scroll_horizontal = atoi(val) != 0;
++        else if (!strcmp(key, "scroll_inv_v")) next.scroll_inv_v = atoi(val) != 0;
++        else if (!strcmp(key, "scroll_inv_h")) next.scroll_inv_h = atoi(val) != 0;
++        else if (!strcmp(key, "direct_scale")) next.direct_scale = atof(val);
++        else if (!strcmp(key, "direct_h")) next.direct_horizontal = atoi(val) != 0;
++        else if (!strcmp(key, "direct_inv_v")) next.direct_inv_v = atoi(val) != 0;
++        else if (!strcmp(key, "direct_inv_h")) next.direct_inv_h = atoi(val) != 0;
++        else if (!strcmp(key, "cursor_scale")) next.cursor_scale = atof(val);
++    }
++    if (next.mode < MODE_MOUSE || next.mode > MODE_DIRECT) next.mode = MODE_MOUSE;
++    if (next.width <= 0 || next.width > 4096) next.width = 720;
++    if (next.height <= 0 || next.height > 4096) next.height = 720;
++    if (next.chord_ms < 200) next.chord_ms = 1500;
++    if (next.clutch_step <= 0 || next.clutch_step > 20) next.clutch_step = 2;
++    if (next.clutch_ms < 5 || next.clutch_ms > 500) next.clutch_ms = 28;
++    if (next.scroll_steps < 1 || next.scroll_steps > 10) next.scroll_steps = 2;
++    if (next.clutch_scale <= 0.1f || next.clutch_scale > 50.0f) next.clutch_scale = 6.0f;
++    if (next.direct_scale <= 0.1f || next.direct_scale > 50.0f) next.direct_scale = 6.0f;
++    if (next.cursor_scale <= 0.1f || next.cursor_scale > 10.0f) next.cursor_scale = 1.0f;
++    g_cfg = next;
++    ApplyModeTransition();
++}
++
++void EmitPendingClick() {
++    if (g_cfg.mode == MODE_MOUSE || g_cfg.mode == MODE_DIRECT) {
++        ForwardMouseButton(BTN_MOUSE, 1);
++        ForwardMouseButton(BTN_MOUSE, 0);
++    } else {
++        ForwardKey(KEY_ENTER, 1, 5);
++        ForwardKey(KEY_ENTER, 0, 5);
++    }
++}
++
++void HandleKeyEvent(__u16 code, __s32 value, int scan) {
++    const bool is_shift_right = (code == KEY_RIGHTSHIFT);
++    if (is_shift_right) {
++        g_right_shift = (value != 0);
++        if (!g_right_shift && g_chord_candidate && !g_chord_triggered) {
++            g_chord_candidate = false;
++            g_suppress_button_up = true;
++        }
++        ForwardKey(code, value, scan);
++        return;
++    }
++
++    const bool is_trackpad_button =
++            (code == BTN_MOUSE || code == KEY_ENTER) &&
++            (scan == 5 || scan == 0x00090001 || (g_trackpad_button && scan < 0));
++
++    if (is_trackpad_button && value == 1) {
++        if (g_trackpad_button) return;
++        g_trackpad_button = true;
++        const int now = NowMonotonicMs();
++        if (g_cfg.chord_ms > 0 && g_right_shift) {
++            g_chord_candidate = true;
++            g_chord_triggered = false;
++            g_suppress_button_up = true;
++            g_chord_start_ms = now;
++            return;
++        }
++        if (g_cfg.mode == MODE_MOUSE && g_cfg.clutch) {
++            StartClutchPress(now);
++            return;
++        }
++        if (g_cfg.mode == MODE_MOUSE || g_cfg.mode == MODE_DIRECT) {
++            ForwardMouseButton(BTN_MOUSE, 1);
++        } else {
++            ForwardKey(KEY_ENTER, 1, 5);
++        }
++        return;
++    }
++
++    if (is_trackpad_button && value == 0) {
++        g_trackpad_button = false;
++        if (g_suppress_button_up) {
++            const bool was_candidate = g_chord_candidate;
++            const bool was_triggered = g_chord_triggered;
++            g_suppress_button_up = false;
++            g_chord_candidate = false;
++            g_chord_triggered = false;
++            if (was_candidate && !was_triggered) {
++                // Shift was held, but the chord was released before the hold
++                // timeout: treat it as a normal click/select.
++                EmitPendingClick();
++            }
++            return;
++        }
++        if (g_chord_candidate) {
++            g_chord_candidate = false;
++            return;
++        }
++        if (g_cfg.mode == MODE_MOUSE && g_cfg.clutch) {
++            FinishClutchRelease();
++            return;
++        }
++        if (g_cfg.mode == MODE_MOUSE || g_cfg.mode == MODE_DIRECT) {
++            ForwardMouseButton(BTN_MOUSE, 0);
++        } else {
++            ForwardKey(KEY_ENTER, 0, 5);
++        }
++        return;
++    }
++
++    if (g_cfg.mode == MODE_SCROLL &&
++        (code == KEY_UP || code == KEY_DOWN || code == KEY_LEFT || code == KEY_RIGHT)) {
++        if (value == 1) TriggerScrollKey(code);
++        return;
++    }
++
++    if ((code == BTN_RIGHT || code == BTN_LEFT) && g_cfg.mode != MODE_MOUSE &&
++        g_cfg.mode != MODE_DIRECT) {
++        // No mouse buttons in keyboard modes.
++        ForwardKey(code, value, scan);
++        return;
++    }
++
++    ForwardKey(code, value, scan);
++}
++
++void HandleInputEvent(const input_event& ev) {
++    if (ev.type == EV_MSC && ev.code == MSC_SCAN) {
++        g_pending_scan = ev.value;
++    } else if (ev.type == EV_REL) {
++        if (ev.code == REL_X) g_pending_dx += ev.value;
++        else if (ev.code == REL_Y) g_pending_dy += ev.value;
++    } else if (ev.type == EV_KEY) {
++        const int scan = g_pending_scan;
++        g_pending_scan = -1;
++        HandleKeyEvent(ev.code, ev.value, scan);
++    } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
++        const int dx = g_pending_dx;
++        const int dy = g_pending_dy;
++        g_pending_dx = 0;
++        g_pending_dy = 0;
++        const int now = NowMonotonicMs();
++        if (g_chord_candidate || g_chord_triggered || g_suppress_button_up) {
++            g_pending_scan = -1;
++            return;
++        }
++        if (g_cfg.mode == MODE_MOUSE) {
++            if (g_cfg.clutch && g_clutch_pressed) {
++                HandleClutchSyn(dx, dy, now);
++            } else if (dx != 0 || dy != 0) {
++                const int sdx = static_cast<int>(dx * g_cfg.cursor_scale);
++                const int sdy = static_cast<int>(dy * g_cfg.cursor_scale);
++                if (sdx != 0) EmitMouseEvent(EV_REL, REL_X, sdx);
++                if (sdy != 0) EmitMouseEvent(EV_REL, REL_Y, sdy);
++                EmitMouseEvent(EV_SYN, SYN_REPORT, 0);
++            }
++        } else if (g_cfg.mode == MODE_DIRECT) {
++            if (dx != 0 || dy != 0) {
++                const TouchConfig tc = CurrentDirectConfig();
++                HandleMotion(tc, &g_direct_touch, dx, dy);
++            }
++        }
++        g_pending_scan = -1;
++    } else if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
++        g_pending_dx = 0;
++        g_pending_dy = 0;
++        g_pending_scan = -1;
++    }
++}
++
++void CloseClient() {
++    if (g_client_fd >= 0) {
++        close(g_client_fd);
++        g_client_fd = -1;
++    }
++    g_client_buf.clear();
++    ReleaseInput();
++}
++
++void AcceptClient() {
++    int fd = accept(g_listen_fd, nullptr, nullptr);
++    if (fd < 0) return;
++    int flags = fcntl(fd, F_GETFL, 0);
++    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
++    if (g_client_fd >= 0) CloseClient();
++    g_client_fd = fd;
++    g_client_buf.clear();
++}
++
++void HandleClientData() {
++    if (g_client_fd < 0) return;
++    char buf[512];
++    for (;;) {
++        ssize_t n = read(g_client_fd, buf, sizeof(buf));
++        if (n > 0) {
++            g_client_buf.append(buf, n);
++            if (g_client_buf.size() > 8192) {
++                CloseClient();
++                return;
++            }
++        } else if (n == 0) {
++            CloseClient();
++            return;
++        } else {
++            if (errno == EINTR) continue;
++            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
++            CloseClient();
++            return;
++        }
++    }
++    size_t pos;
++    while ((pos = g_client_buf.find('\n')) != std::string::npos) {
++        std::string line = g_client_buf.substr(0, pos);
++        g_client_buf.erase(0, pos + 1);
++        if (!line.empty() && line.back() == '\r') line.pop_back();
++        ParseConfigLine(line.c_str());
++    }
++}
++
++void CheckTimers() {
++    const int now = NowMonotonicMs();
++    if (g_chord_candidate && !g_chord_triggered && g_trackpad_button &&
++        now - g_chord_start_ms >= g_cfg.chord_ms) {
++        g_chord_candidate = false;
++        g_chord_triggered = true;
++        g_suppress_button_up = true;
++        SendClientLine("SWITCH\n");
++    }
++    if (g_active) {
++        if (g_cfg.mode == MODE_MOUSE && g_cfg.clutch && g_clutch_pressed &&
++            g_clutch_scrolling && g_cfg.clutch_auto &&
++            (g_clutch_dir_x != 0 || g_clutch_dir_y != 0) &&
++            now - g_clutch_last_auto_ms >= g_cfg.clutch_ms) {
++            g_clutch_last_auto_ms = now;
++            const TouchConfig tc = CurrentClutchConfig();
++            HandleClutchMotion(tc, &g_clutch_touch, g_clutch_anchor_x, g_clutch_anchor_y,
++                               g_clutch_dir_x * g_cfg.clutch_step,
++                               g_clutch_dir_y * g_cfg.clutch_step, false);
++        }
++        if (g_clutch_touch.active) {
++            const bool held = g_cfg.mode == MODE_MOUSE && g_clutch_pressed && g_clutch_scrolling;
++            if (!held && now - g_clutch_touch.last_motion_ms >= kTouchIdleTimeoutMs) {
++                TouchUp(&g_clutch_touch);
++            }
++        }
++        if (g_direct_touch.active && now - g_direct_touch.last_motion_ms >= kTouchIdleTimeoutMs) {
++            TouchUp(&g_direct_touch);
++        }
++        UpdateScrollGesture(now);
++    }
++}
++
++void GlueInit() {
++    g_listen_fd = -1;
++    const char* env = getenv("ANDROID_SOCKET_q25trackpad");
++    if (!env || !*env) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "missing ANDROID_SOCKET_q25trackpad");
++    } else {
++        g_listen_fd = atoi(env);
++        int flags = fcntl(g_listen_fd, F_GETFL, 0);
++        if (flags >= 0) fcntl(g_listen_fd, F_SETFL, flags | O_NONBLOCK);
++        __android_log_print(ANDROID_LOG_INFO, kLogTag, "control socket fd=%d", g_listen_fd);
++    }
++    listen(g_listen_fd, 4);
++}
++
++}  // namespace
++
++int main() {
++    signal(SIGINT, HandleSignal);
++    signal(SIGTERM, HandleSignal);
++    signal(SIGHUP, HandleSignal);
++    signal(SIGPIPE, SIG_IGN);
++
++    GlueInit();
++    if (g_listen_fd < 0) return 1;
++
++    while (g_running.load()) {
++        pollfd fds[3];
++        nfds_t count = 0;
++        const int listen_idx = count;
++        fds[count++] = {g_listen_fd, POLLIN, 0};
++        int client_idx = -1;
++        if (g_client_fd >= 0) {
++            client_idx = count;
++            fds[count++] = {g_client_fd, POLLIN, 0};
++        }
++        int input_idx = -1;
++        if (g_active && g_input_fd >= 0 && !g_cfg.suspend) {
++            input_idx = count;
++            fds[count++] = {g_input_fd, POLLIN, 0};
++        }
++
++        int rc = poll(fds, count, kPollTimeoutMs);
++        if (rc > 0) {
++            if (fds[listen_idx].revents & POLLIN) AcceptClient();
++            if (client_idx >= 0 && (fds[client_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
++                HandleClientData();
++            }
++            if (input_idx >= 0 && (fds[input_idx].revents & POLLIN)) {
++                input_event ev{};
++                for (;;) {
++                    ssize_t n = read(g_input_fd, &ev, sizeof(ev));
++                    if (n == static_cast<ssize_t>(sizeof(ev))) {
++                        HandleInputEvent(ev);
++                    } else if (n < 0 && errno == EINTR) {
++                        continue;
++                    } else {
++                        break;
++                    }
++                }
++            }
++            if (input_idx >= 0 && (fds[input_idx].revents & (POLLHUP | POLLERR))) {
++                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "input device closed");
++                ReleaseInput();
++            }
++        } else if (rc < 0 && errno != EINTR) {
++            usleep(50000);
++        }
++        CheckTimers();
++    }
++
++    CloseClient();
++    ReleaseInput();
++    if (g_listen_fd >= 0) close(g_listen_fd);
++    return 0;
++}
+diff --git a/trackpad/privapp-permissions-org.q25.trackpad.xml b/trackpad/privapp-permissions-org.q25.trackpad.xml
+new file mode 100644
+index 0000000..bf10d20
+--- /dev/null
++++ b/trackpad/privapp-permissions-org.q25.trackpad.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<permissions>
++    <privapp-permissions package="org.q25.trackpad">
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
++        <permission name="android.permission.PACKAGE_USAGE_STATS" />
++        <permission name="android.permission.REAL_GET_TASKS" />
++    </privapp-permissions>
++</permissions>
+diff --git a/trackpad/q25_trackpad.rc b/trackpad/q25_trackpad.rc
+new file mode 100644
+index 0000000..079e417
+--- /dev/null
++++ b/trackpad/q25_trackpad.rc
+@@ -0,0 +1,6 @@
++service q25_trackpad_helper /system/bin/q25_trackpad_helper
++    class main
++    user system
++    group system input net_bt_admin
++    seclabel u:r:q25_trackpad:s0
++    socket q25trackpad stream+listen 0666 system system
+diff --git a/trackpad/res/values/strings.xml b/trackpad/res/values/strings.xml
+new file mode 100644
+index 0000000..58d473c
+--- /dev/null
++++ b/trackpad/res/values/strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="app_name">Q25 Trackpad</string>
++</resources>
+diff --git a/trackpad/src/org/q25/trackpad/BootReceiver.java b/trackpad/src/org/q25/trackpad/BootReceiver.java
+new file mode 100644
+index 0000000..c353b2e
+--- /dev/null
++++ b/trackpad/src/org/q25/trackpad/BootReceiver.java
+@@ -0,0 +1,24 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.q25.trackpad;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.util.Log;
++
++/** Starts the trackpad service after boot or after the package is replaced. */
++public final class BootReceiver extends BroadcastReceiver {
++    private static final String TAG = "Q25Trackpad";
++
++    @Override
++    public void onReceive(Context context, Intent intent) {
++        try {
++            context.startService(new Intent(context, TrackpadService.class));
++        } catch (RuntimeException e) {
++            Log.w(TAG, "cannot start trackpad service", e);
++        }
++    }
++}
+diff --git a/trackpad/src/org/q25/trackpad/TrackpadKeys.java b/trackpad/src/org/q25/trackpad/TrackpadKeys.java
+new file mode 100644
+index 0000000..3090eff
+--- /dev/null
++++ b/trackpad/src/org/q25/trackpad/TrackpadKeys.java
+@@ -0,0 +1,107 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.q25.trackpad;
++
++/** Shared Settings.Secure keys and values for the Q25 trackpad feature. */
++public final class TrackpadKeys {
++    private TrackpadKeys() {}
++
++    public static final String PREFIX = "q25_trackpad_";
++
++    public static final String MODE = PREFIX + "mode";
++    public static final String QUICK_MODES = PREFIX + "quick_modes";
++    public static final String TOAST = PREFIX + "toast";
++    public static final String HAPTIC = PREFIX + "haptic";
++
++    public static final String CLUTCH = PREFIX + "clutch";
++    public static final String CLUTCH_AUTO = PREFIX + "clutch_auto";
++    public static final String CLUTCH_SPEED = PREFIX + "clutch_speed";
++    public static final String CLUTCH_INV_V = PREFIX + "clutch_inv_v";
++    public static final String CLUTCH_HORIZONTAL = PREFIX + "clutch_horizontal";
++    public static final String CLUTCH_INV_H = PREFIX + "clutch_inv_h";
++
++    public static final String SCROLL_SENS = PREFIX + "scroll_sens";
++    public static final String SCROLL_HORIZONTAL = PREFIX + "scroll_horizontal";
++    public static final String SCROLL_INV_V = PREFIX + "scroll_inv_v";
++    public static final String SCROLL_INV_H = PREFIX + "scroll_inv_h";
++
++    public static final String DIRECT_SENS = PREFIX + "direct_sens";
++    public static final String DIRECT_HORIZONTAL = PREFIX + "direct_horizontal";
++    public static final String DIRECT_INV_V = PREFIX + "direct_inv_v";
++    public static final String DIRECT_INV_H = PREFIX + "direct_inv_h";
++
++    public static final String CURSOR_SENS = PREFIX + "cursor_sens";
++    public static final String PER_APP = PREFIX + "per_app";
++
++    public static final int MODE_MOUSE = 0;
++    public static final int MODE_KEYBOARD = 1;
++    public static final int MODE_SCROLL = 2;
++    public static final int MODE_DIRECT = 3;
++
++    public static final int DEFAULT_MODE = MODE_MOUSE;
++    public static final int DEFAULT_QUICK_MASK = (1 << MODE_MOUSE) | (1 << MODE_KEYBOARD)
++            | (1 << MODE_SCROLL);
++    public static final int DEFAULT_SCROLL_SENS = 1;
++    public static final int DEFAULT_DIRECT_SENS = 3;
++    public static final int DEFAULT_CURSOR_SENS = 1;
++    public static final int DEFAULT_CLUTCH_SPEED = 1;
++    public static final int HOLD_MS = 1500;
++
++    public static final String[] MODE_LABELS = {
++            "Mouse", "Keyboard", "Scroll wheel", "Direct scroll"
++    };
++
++    public static int clampMode(int mode) {
++        return (mode >= MODE_MOUSE && mode <= MODE_DIRECT) ? mode : DEFAULT_MODE;
++    }
++
++    public static float directScale(int value) {
++        switch (value) {
++            case 0: return 2.4f;
++            case 1: return 3.4f;
++            case 2: return 4.5f;
++            case 3: return 6.0f;
++            case 4: return 8.0f;
++            default: return 6.0f;
++        }
++    }
++
++    public static int scrollSteps(int value) {
++        switch (value) {
++            case 0: return 1;
++            case 1: return 2;
++            case 2: return 3;
++            default: return 2;
++        }
++    }
++
++    public static int clutchSteps(int speed) {
++        switch (speed) {
++            case 0: return 1;
++            case 1: return 2;
++            case 2: return 3;
++            case 3: return 5;
++            default: return 2;
++        }
++    }
++
++    public static int clutchIntervalMs(int speed) {
++        switch (speed) {
++            case 0: return 34;
++            case 1: return 28;
++            case 2: return 22;
++            case 3: return 18;
++            default: return 28;
++        }
++    }
++
++    public static float cursorScale(int value) {
++        switch (value) {
++            case 0: return 0.75f;
++            case 2: return 1.35f;
++            default: return 1.0f;
++        }
++    }
++}
+diff --git a/trackpad/src/org/q25/trackpad/TrackpadService.java b/trackpad/src/org/q25/trackpad/TrackpadService.java
+new file mode 100644
+index 0000000..bfd8ae7
+--- /dev/null
++++ b/trackpad/src/org/q25/trackpad/TrackpadService.java
+@@ -0,0 +1,446 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.q25.trackpad;
++
++import android.app.ActivityManager;
++import android.app.Service;
++import android.app.usage.UsageEvents;
++import android.app.usage.UsageStatsManager;
++import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.database.ContentObserver;
++import android.net.LocalSocket;
++import android.net.LocalSocketAddress;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.VibrationEffect;
++import android.os.Vibrator;
++import android.os.VibratorManager;
++import android.provider.Settings;
++import android.util.Log;
++import android.widget.Toast;
++
++import java.io.BufferedReader;
++import java.io.IOException;
++import java.io.InputStreamReader;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/** Persistent bridge between Settings and the privileged q25_trackpad_helper daemon. */
++public final class TrackpadService extends Service {
++    private static final String TAG = "Q25Trackpad";
++    private static final String SOCKET_PATH = "/dev/socket/q25trackpad";
++    private static final long APP_POLL_MS = 1000L;
++    private static final long RECONNECT_MS = 400L;
++
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final Object mSocketLock = new Object();
++
++    private ContentResolver mResolver;
++    private PowerManager mPowerManager;
++    private LocalSocket mSocket;
++    private OutputStream mSocketOut;
++    private boolean mSocketConnected;
++    private String mPendingConfig;
++    private boolean mDestroyed;
++    private volatile boolean mScreenOn = true;
++
++    private String mForegroundPackage;
++    private int mLastEffectiveMode = -1;
++
++    private final ContentObserver mSettingsObserver = new ContentObserver(mHandler) {
++        @Override
++        public void onChange(boolean selfChange, Uri uri) {
++            applyState(true);
++        }
++    };
++
++    private final BroadcastReceiver mScreenReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            final String action = intent.getAction();
++            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
++                mScreenOn = false;
++            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
++                mScreenOn = true;
++            } else {
++                return;
++            }
++            applyState(false);
++        }
++    };
++
++    private final Runnable mAppPoll = new Runnable() {
++        @Override
++        public void run() {
++            if (mDestroyed) return;
++            if (mScreenOn) {
++                final String pkg = foregroundPackage();
++                if (pkg != null && !pkg.equals(mForegroundPackage)) {
++                    mForegroundPackage = pkg;
++                    applyState(false);
++                }
++            }
++            mHandler.postDelayed(this, APP_POLL_MS);
++        }
++    };
++
++    private Thread mSocketThread;
++
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        mResolver = getContentResolver();
++        mPowerManager = getSystemService(PowerManager.class);
++        mScreenOn = mPowerManager == null || mPowerManager.isInteractive();
++
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.MODE),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.QUICK_MODES),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH_AUTO),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH_SPEED),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH_INV_V),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH_HORIZONTAL),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CLUTCH_INV_H),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.SCROLL_SENS),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.SCROLL_HORIZONTAL),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.SCROLL_INV_V),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.SCROLL_INV_H),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.DIRECT_SENS),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.DIRECT_HORIZONTAL),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.DIRECT_INV_V),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.DIRECT_INV_H),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.CURSOR_SENS),
++                false, mSettingsObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadKeys.PER_APP),
++                false, mSettingsObserver);
++
++        IntentFilter filter = new IntentFilter();
++        filter.addAction(Intent.ACTION_SCREEN_ON);
++        filter.addAction(Intent.ACTION_SCREEN_OFF);
++        registerReceiver(mScreenReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
++
++        mSocketThread = new Thread(this::socketLoop, "q25-trackpad-socket");
++        mSocketThread.setDaemon(true);
++        mSocketThread.start();
++
++        mHandler.postDelayed(mAppPoll, 300L);
++    }
++
++    @Override
++    public int onStartCommand(Intent intent, int flags, int startId) {
++        applyState(false);
++        return START_STICKY;
++    }
++
++    @Override
++    public void onDestroy() {
++        mDestroyed = true;
++        mHandler.removeCallbacksAndMessages(null);
++        try {
++            mResolver.unregisterContentObserver(mSettingsObserver);
++        } catch (RuntimeException ignored) {
++        }
++        try {
++            unregisterReceiver(mScreenReceiver);
++        } catch (RuntimeException ignored) {
++        }
++        closeSocket();
++        if (mSocketThread != null) {
++            mSocketThread.interrupt();
++            mSocketThread = null;
++        }
++        super.onDestroy();
++    }
++
++    @Override
++    public IBinder onBind(Intent intent) {
++        return null;
++    }
++
++    private int getInt(String key, int def) {
++        return Settings.Secure.getInt(mResolver, key, def);
++    }
++
++    private int globalMode() {
++        return TrackpadKeys.clampMode(getInt(TrackpadKeys.MODE, TrackpadKeys.DEFAULT_MODE));
++    }
++
++    private int effectiveModeFor(String pkg) {
++        final int global = globalMode();
++        if (pkg == null || pkg.isEmpty()) return global;
++        final Map<String, Integer> overrides = parsePerApp(
++                Settings.Secure.getString(mResolver, TrackpadKeys.PER_APP));
++        final Integer override = overrides.get(pkg);
++        return override != null ? TrackpadKeys.clampMode(override) : global;
++    }
++
++    private static Map<String, Integer> parsePerApp(String value) {
++        final Map<String, Integer> map = new HashMap<>();
++        if (value == null || value.isEmpty()) return map;
++        for (String part : value.split(";")) {
++            final int eq = part.indexOf('=');
++            if (eq <= 0 || eq + 1 >= part.length()) continue;
++            try {
++                map.put(part.substring(0, eq), Integer.parseInt(part.substring(eq + 1)));
++            } catch (NumberFormatException ignored) {
++            }
++        }
++        return map;
++    }
++
++    private void applyState(boolean feedbackIfChanged) {
++        final int global = globalMode();
++        final int effective = effectiveModeFor(mForegroundPackage);
++        if (feedbackIfChanged && mLastEffectiveMode != -1 && effective != mLastEffectiveMode) {
++            feedback(effective);
++        }
++        mLastEffectiveMode = effective;
++
++        final int quickMask = getInt(TrackpadKeys.QUICK_MODES, TrackpadKeys.DEFAULT_QUICK_MASK);
++        final boolean clutch = getInt(TrackpadKeys.CLUTCH, 0) != 0;
++        final int scrollSteps = TrackpadKeys.scrollSteps(
++                getInt(TrackpadKeys.SCROLL_SENS, TrackpadKeys.DEFAULT_SCROLL_SENS));
++        final int directSens = getInt(TrackpadKeys.DIRECT_SENS, TrackpadKeys.DEFAULT_DIRECT_SENS);
++        final float directScale = TrackpadKeys.directScale(directSens);
++        final float clutchScale = directScale;
++        final int clutchSpeed = getInt(TrackpadKeys.CLUTCH_SPEED, TrackpadKeys.DEFAULT_CLUTCH_SPEED);
++        final float cursorScale = TrackpadKeys.cursorScale(
++                getInt(TrackpadKeys.CURSOR_SENS, TrackpadKeys.DEFAULT_CURSOR_SENS));
++
++        final int width = getResources().getDisplayMetrics().widthPixels;
++        final int height = getResources().getDisplayMetrics().heightPixels;
++
++        final StringBuilder sb = new StringBuilder();
++        sb.append("CONFIG");
++        sb.append(" mode=").append(effective);
++        sb.append(" suspend=").append(mScreenOn ? 0 : 1);
++        sb.append(" chord_ms=").append(TrackpadKeys.HOLD_MS);
++        sb.append(" width=").append(width);
++        sb.append(" height=").append(height);
++        sb.append(" clutch=").append(clutch ? 1 : 0);
++        sb.append(" clutch_scale=").append(formatFloat(clutchScale));
++        sb.append(" clutch_inv_v=").append(getInt(TrackpadKeys.CLUTCH_INV_V, 0));
++        sb.append(" clutch_h=").append(getInt(TrackpadKeys.CLUTCH_HORIZONTAL, 0));
++        sb.append(" clutch_inv_h=").append(getInt(TrackpadKeys.CLUTCH_INV_H, 0));
++        sb.append(" clutch_auto=").append(getInt(TrackpadKeys.CLUTCH_AUTO, 0));
++        sb.append(" clutch_step=").append(TrackpadKeys.clutchSteps(clutchSpeed));
++        sb.append(" clutch_ms=").append(TrackpadKeys.clutchIntervalMs(clutchSpeed));
++        sb.append(" scroll_steps=").append(scrollSteps);
++        sb.append(" scroll_h=").append(getInt(TrackpadKeys.SCROLL_HORIZONTAL, 0));
++        sb.append(" scroll_inv_v=").append(getInt(TrackpadKeys.SCROLL_INV_V, 0));
++        sb.append(" scroll_inv_h=").append(getInt(TrackpadKeys.SCROLL_INV_H, 0));
++        sb.append(" direct_scale=").append(formatFloat(directScale));
++        sb.append(" direct_h=").append(getInt(TrackpadKeys.DIRECT_HORIZONTAL, 0));
++        sb.append(" direct_inv_v=").append(getInt(TrackpadKeys.DIRECT_INV_V, 0));
++        sb.append(" direct_inv_h=").append(getInt(TrackpadKeys.DIRECT_INV_H, 0));
++        sb.append(" cursor_scale=").append(formatFloat(cursorScale));
++        // Keep the quick-mask in the line so changing the cycle set updates the
++        // helper state (the helper ignores unknown keys).
++        sb.append(" quick_mask=").append(quickMask);
++        sb.append('\n');
++        sendConfig(sb.toString());
++    }
++
++    private static String formatFloat(float value) {
++        return String.format(java.util.Locale.US, "%.2f", value);
++    }
++
++    private void feedback(int mode) {
++        if (getInt(TrackpadKeys.TOAST, 1) != 0) {
++            try {
++                Toast.makeText(getApplicationContext(),
++                        "Trackpad: " + TrackpadKeys.MODE_LABELS[mode], Toast.LENGTH_SHORT).show();
++            } catch (RuntimeException e) {
++                Log.w(TAG, "toast failed", e);
++            }
++        }
++        if (getInt(TrackpadKeys.HAPTIC, 1) != 0) {
++            try {
++                VibratorManager vm = getSystemService(VibratorManager.class);
++                Vibrator vibrator = vm != null ? vm.getDefaultVibrator()
++                        : getSystemService(Vibrator.class);
++                if (vibrator != null && vibrator.hasVibrator()) {
++                    vibrator.vibrate(VibrationEffect.createOneShot(
++                            25, VibrationEffect.DEFAULT_AMPLITUDE));
++                }
++            } catch (RuntimeException e) {
++                Log.w(TAG, "haptic failed", e);
++            }
++        }
++    }
++
++    private void onHelperSwitch() {
++        final int current = effectiveModeFor(mForegroundPackage);
++        final int mask = getInt(TrackpadKeys.QUICK_MODES, TrackpadKeys.DEFAULT_QUICK_MASK);
++        final int next = nextQuickToggleMode(current, mask);
++        if (next != current) {
++            Settings.Secure.putInt(mResolver, TrackpadKeys.MODE, next);
++        }
++        applyState(true);
++    }
++
++    private static int nextQuickToggleMode(int current, int mask) {
++        final int[] order = {
++                TrackpadKeys.MODE_MOUSE, TrackpadKeys.MODE_KEYBOARD,
++                TrackpadKeys.MODE_SCROLL, TrackpadKeys.MODE_DIRECT
++        };
++        if (mask == 0) mask = TrackpadKeys.DEFAULT_QUICK_MASK;
++        int start = 0;
++        for (int i = 0; i < order.length; i++) {
++            if (order[i] == current) {
++                start = i;
++                break;
++            }
++        }
++        for (int i = 1; i <= order.length; i++) {
++            final int mode = order[(start + i) % order.length];
++            if ((mask & (1 << mode)) != 0) return mode;
++        }
++        return current;
++    }
++
++    private void sendConfig(String line) {
++        synchronized (mSocketLock) {
++            mPendingConfig = line;
++            if (!mSocketConnected || mSocketOut == null) return;
++            try {
++                mSocketOut.write(line.getBytes(StandardCharsets.UTF_8));
++                mSocketOut.flush();
++            } catch (IOException e) {
++                closeSocketLocked();
++            }
++        }
++    }
++
++    private void socketLoop() {
++        while (!mDestroyed) {
++            LocalSocket socket = null;
++            try {
++                socket = new LocalSocket();
++                socket.connect(new LocalSocketAddress(SOCKET_PATH,
++                        LocalSocketAddress.Namespace.FILESYSTEM));
++                final OutputStream out = socket.getOutputStream();
++                synchronized (mSocketLock) {
++                    mSocket = socket;
++                    mSocketOut = out;
++                    mSocketConnected = true;
++                    if (mPendingConfig == null) {
++                        mPendingConfig = "";
++                    }
++                    if (!mPendingConfig.isEmpty()) {
++                        out.write(mPendingConfig.getBytes(StandardCharsets.UTF_8));
++                        out.flush();
++                    }
++                }
++                mHandler.post(() -> applyState(false));
++                try (BufferedReader in = new BufferedReader(
++                        new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
++                    String line;
++                    while ((line = in.readLine()) != null) {
++                        if ("SWITCH".equals(line.trim())) {
++                            mHandler.post(this::onHelperSwitch);
++                        }
++                    }
++                }
++            } catch (IOException e) {
++                Log.d(TAG, "helper socket unavailable: " + e.getMessage());
++            } finally {
++                synchronized (mSocketLock) {
++                    if (mSocket == socket) closeSocketLocked();
++                }
++            }
++            if (mDestroyed) break;
++            try {
++                Thread.sleep(RECONNECT_MS);
++            } catch (InterruptedException e) {
++                break;
++            }
++        }
++    }
++
++    private void closeSocket() {
++        synchronized (mSocketLock) {
++            closeSocketLocked();
++        }
++    }
++
++    private void closeSocketLocked() {
++        mSocketConnected = false;
++        mSocketOut = null;
++        if (mSocket != null) {
++            try {
++                mSocket.close();
++            } catch (IOException ignored) {
++            }
++            mSocket = null;
++        }
++    }
++
++    private String foregroundPackage() {
++        final String fromUsage = foregroundFromUsage();
++        return fromUsage != null ? fromUsage : foregroundFromTasks();
++    }
++
++    private String foregroundFromUsage() {
++        try {
++            final UsageStatsManager usage = getSystemService(UsageStatsManager.class);
++            if (usage == null) return null;
++            final long now = System.currentTimeMillis();
++            final UsageEvents events = usage.queryEvents(now - 60_000L, now);
++            if (events == null) return null;
++            final UsageEvents.Event event = new UsageEvents.Event();
++            String packageName = null;
++            while (events.hasNextEvent()) {
++                events.getNextEvent(event);
++                if (event.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED) {
++                    packageName = event.getPackageName();
++                }
++            }
++            return packageName;
++        } catch (RuntimeException e) {
++            return null;
++        }
++    }
++
++    @SuppressWarnings("deprecation")
++    private String foregroundFromTasks() {
++        try {
++            final ActivityManager am = getSystemService(ActivityManager.class);
++            final List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(1);
++            if (tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null) {
++                return tasks.get(0).topActivity.getPackageName();
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "foreground task unavailable", e);
++        }
++        return null;
++    }
++}
+-- 
+2.56.1
+

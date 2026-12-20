@@ -9,6 +9,7 @@
   -->
 
   <remote name="muppets" fetch="https://github.com/TheMuppets" />
+  <remote name="bb10" fetch="https://github.com/vbbot" />
 
   <!-- Proprietary blobs for device/xelex/Q25 (device.mk inherits this). -->
   <project name="proprietary_vendor_xelex_Q25"
@@ -21,6 +22,12 @@
            path="vendor/xelex/mt6789-common"
            remote="muppets"
            revision="lineage-24.0" />
+
+  <!-- BB10 shell: JL10 launcher, Hub and BB10 System UI (our fork, Soong). -->
+  <project name="jl10"
+           path="packages/apps/JL10"
+           remote="bb10"
+           revision="q25/jl10-sysui" />
 
   <!--
     When a project becomes a long-lived fork, add it here, for example:

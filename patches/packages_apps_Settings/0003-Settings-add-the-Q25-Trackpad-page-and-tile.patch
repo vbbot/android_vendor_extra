@@ -1,0 +1,855 @@
+From fa4c3a356e3d13a87f6d3f01ba78a8ded9a6286d Mon Sep 17 00:00:00 2001
+From: bb10 <bb10@localhost>
+Date: Sun, 20 Dec 2026 10:52:38 +0000
+Subject: [PATCH] Settings: add the Q25 Trackpad page and tile
+
+Add the native System > Trackpad settings page, per-app overrides,
+the Quick Settings tile and its long-press route to the Trackpad
+fragment.
+
+Change-Id: I2e73e5b85224f5a56ad3c13af1bb8f7a668a824d
+---
+ AndroidManifest.xml                           |  11 +
+ res/values/q25_trackpad_arrays.xml            |  70 ++++
+ res/values/q25_trackpad_strings.xml           |  43 +++
+ res/xml/q25_trackpad_settings.xml             | 120 +++++++
+ res/xml/system_dashboard_fragment.xml         |   7 +
+ .../core/gateway/SettingsGateway.java         |   2 +
+ .../settings/q25trackpad/TrackpadPrefs.java   |  68 ++++
+ .../q25trackpad/TrackpadSettingsFragment.java | 326 ++++++++++++++++++
+ .../q25trackpad/TrackpadTileService.java      |  72 ++++
+ .../qstile/QSTileLongPressGatewayActivity.kt  |  10 +
+ 10 files changed, 729 insertions(+)
+ create mode 100644 res/values/q25_trackpad_arrays.xml
+ create mode 100644 res/values/q25_trackpad_strings.xml
+ create mode 100644 res/xml/q25_trackpad_settings.xml
+ create mode 100644 src/com/android/settings/q25trackpad/TrackpadPrefs.java
+ create mode 100644 src/com/android/settings/q25trackpad/TrackpadSettingsFragment.java
+ create mode 100644 src/com/android/settings/q25trackpad/TrackpadTileService.java
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index fd05c027284..98b12439769 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -1334,6 +1334,17 @@
+                 android:value="true"/>
+         </activity>
+ 
++        <service
++            android:name=".q25trackpad.TrackpadTileService"
++            android:label="@string/q25_trackpad_title"
++            android:icon="@drawable/ic_settings_touchpad"
++            android:exported="true"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
++
+         <activity
+             android:name=".Settings$KeyboardSettingsActivity"
+             android:label="@string/keyboard_settings"
+diff --git a/res/values/q25_trackpad_arrays.xml b/res/values/q25_trackpad_arrays.xml
+new file mode 100644
+index 00000000000..75b55f9797f
+--- /dev/null
++++ b/res/values/q25_trackpad_arrays.xml
+@@ -0,0 +1,70 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string-array name="q25_trackpad_mode_entries" translatable="false">
++        <item>Mouse / cursor</item>
++        <item>Keyboard</item>
++        <item>Scroll wheel</item>
++        <item>Direct touch scroll</item>
++    </string-array>
++    <string-array name="q25_trackpad_mode_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++    </string-array>
++    <string-array name="q25_trackpad_mode_labels" translatable="false">
++        <item>Mouse / cursor</item>
++        <item>Keyboard</item>
++        <item>Scroll wheel</item>
++        <item>Direct touch scroll</item>
++    </string-array>
++    <string-array name="q25_trackpad_cursor_entries" translatable="false">
++        <item>Slow</item>
++        <item>Medium</item>
++        <item>Fast</item>
++    </string-array>
++    <string-array name="q25_trackpad_cursor_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++    </string-array>
++    <string-array name="q25_trackpad_speed_entries" translatable="false">
++        <item>Slow</item>
++        <item>Medium</item>
++        <item>Fast</item>
++    </string-array>
++    <string-array name="q25_trackpad_speed_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++    </string-array>
++    <string-array name="q25_trackpad_direct_entries" translatable="false">
++        <item>Slowest</item>
++        <item>Slow</item>
++        <item>Medium</item>
++        <item>Fast</item>
++        <item>Fastest</item>
++    </string-array>
++    <string-array name="q25_trackpad_direct_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++        <item>4</item>
++    </string-array>
++    <string-array name="q25_trackpad_clutch_entries" translatable="false">
++        <item>Slow</item>
++        <item>Medium</item>
++        <item>Fast</item>
++        <item>Faster</item>
++    </string-array>
++    <string-array name="q25_trackpad_clutch_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++    </string-array>
++    <string name="q25_trackpad_quick_need_one">Select at least one Quick Toggle mode</string>
++    <string name="q25_trackpad_per_app_clear">Clear all</string>
++</resources>
+diff --git a/res/values/q25_trackpad_strings.xml b/res/values/q25_trackpad_strings.xml
+new file mode 100644
+index 00000000000..6f8bb969b5b
+--- /dev/null
++++ b/res/values/q25_trackpad_strings.xml
+@@ -0,0 +1,43 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <string name="q25_trackpad_title">Trackpad</string>
++    <string name="q25_trackpad_summary">Pointer, scrolling, shortcuts and per-app modes</string>
++    <string name="q25_trackpad_shortcut_summary">Hold Right Shift + trackpad button for 1.5 seconds</string>
++    <string name="q25_trackpad_modes_category">Modes</string>
++    <string name="q25_trackpad_pointer_category">Pointer and scrolling</string>
++    <string name="q25_trackpad_clutch_category">Mouse scroll clutch</string>
++    <string name="q25_trackpad_apps_category">Per-app modes</string>
++    <string name="q25_trackpad_active_mode">Active mode</string>
++    <string name="q25_trackpad_quick_mouse">Quick Toggle: Mouse</string>
++    <string name="q25_trackpad_quick_keyboard">Quick Toggle: Keyboard</string>
++    <string name="q25_trackpad_quick_scroll">Quick Toggle: Scroll wheel</string>
++    <string name="q25_trackpad_quick_direct">Quick Toggle: Direct scroll</string>
++    <string name="q25_trackpad_show_toast">Show mode toast</string>
++    <string name="q25_trackpad_show_toast_summary">Show the new mode after switching</string>
++    <string name="q25_trackpad_haptic">Haptic feedback</string>
++    <string name="q25_trackpad_haptic_summary">Short vibration when the mode changes</string>
++    <string name="q25_trackpad_shortcut_title">Mode switch shortcut</string>
++    <string name="q25_trackpad_cursor_sens">Cursor speed</string>
++    <string name="q25_trackpad_scroll_sens">Scroll wheel speed</string>
++    <string name="q25_trackpad_scroll_horizontal">Scroll wheel: horizontal</string>
++    <string name="q25_trackpad_scroll_inv_v">Scroll wheel: invert vertical</string>
++    <string name="q25_trackpad_scroll_inv_h">Scroll wheel: invert horizontal</string>
++    <string name="q25_trackpad_direct_sens">Direct scroll speed</string>
++    <string name="q25_trackpad_direct_horizontal">Direct scroll: horizontal</string>
++    <string name="q25_trackpad_direct_inv_v">Direct scroll: invert vertical</string>
++    <string name="q25_trackpad_direct_inv_h">Direct scroll: invert horizontal</string>
++    <string name="q25_trackpad_clutch">Enable mouse scroll clutch</string>
++    <string name="q25_trackpad_clutch_summary">Hold the trackpad button and move to scroll</string>
++    <string name="q25_trackpad_clutch_auto">Clutch auto-scroll</string>
++    <string name="q25_trackpad_clutch_speed">Clutch auto-scroll speed</string>
++    <string name="q25_trackpad_clutch_inv_v">Clutch: invert vertical</string>
++    <string name="q25_trackpad_clutch_horizontal">Clutch: horizontal</string>
++    <string name="q25_trackpad_clutch_inv_h">Clutch: invert horizontal</string>
++    <string name="q25_trackpad_per_app">Per-app modes</string>
++    <string name="q25_trackpad_per_app_summary">Override the mode for selected apps</string>
++    <string name="q25_trackpad_per_app_pick">Choose an app</string>
++    <string name="q25_trackpad_per_app_mode">Mode for %1$s</string>
++    <string name="q25_trackpad_per_app_default">Follow global mode</string>
++    <string name="q25_trackpad_per_app_count">%1$d app(s) overridden</string>
++</resources>
+diff --git a/res/xml/q25_trackpad_settings.xml b/res/xml/q25_trackpad_settings.xml
+new file mode 100644
+index 00000000000..325f4d594ce
+--- /dev/null
++++ b/res/xml/q25_trackpad_settings.xml
+@@ -0,0 +1,120 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:key="q25_trackpad_screen"
++    android:title="@string/q25_trackpad_title">
++
++    <PreferenceCategory android:title="@string/q25_trackpad_modes_category">
++        <ListPreference
++            android:key="q25_trackpad_mode"
++            android:title="@string/q25_trackpad_active_mode"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_quick_mouse"
++            android:title="@string/q25_trackpad_quick_mouse"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_quick_keyboard"
++            android:title="@string/q25_trackpad_quick_keyboard"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_quick_scroll"
++            android:title="@string/q25_trackpad_quick_scroll"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_quick_direct"
++            android:title="@string/q25_trackpad_quick_direct"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_toast"
++            android:title="@string/q25_trackpad_show_toast"
++            android:summary="@string/q25_trackpad_show_toast_summary"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_haptic"
++            android:title="@string/q25_trackpad_haptic"
++            android:summary="@string/q25_trackpad_haptic_summary"
++            android:persistent="false" />
++        <Preference
++            android:key="q25_trackpad_shortcut"
++            android:title="@string/q25_trackpad_shortcut_title"
++            android:summary="@string/q25_trackpad_shortcut_summary"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory android:title="@string/q25_trackpad_pointer_category">
++        <ListPreference
++            android:key="q25_trackpad_cursor_sens"
++            android:title="@string/q25_trackpad_cursor_sens"
++            android:persistent="false" />
++        <ListPreference
++            android:key="q25_trackpad_scroll_sens"
++            android:title="@string/q25_trackpad_scroll_sens"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_scroll_horizontal"
++            android:title="@string/q25_trackpad_scroll_horizontal"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_scroll_inv_v"
++            android:title="@string/q25_trackpad_scroll_inv_v"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_scroll_inv_h"
++            android:title="@string/q25_trackpad_scroll_inv_h"
++            android:persistent="false" />
++        <ListPreference
++            android:key="q25_trackpad_direct_sens"
++            android:title="@string/q25_trackpad_direct_sens"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_direct_horizontal"
++            android:title="@string/q25_trackpad_direct_horizontal"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_direct_inv_v"
++            android:title="@string/q25_trackpad_direct_inv_v"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_direct_inv_h"
++            android:title="@string/q25_trackpad_direct_inv_h"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory android:title="@string/q25_trackpad_clutch_category">
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_clutch"
++            android:title="@string/q25_trackpad_clutch"
++            android:summary="@string/q25_trackpad_clutch_summary"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_clutch_auto"
++            android:title="@string/q25_trackpad_clutch_auto"
++            android:persistent="false" />
++        <ListPreference
++            android:key="q25_trackpad_clutch_speed"
++            android:title="@string/q25_trackpad_clutch_speed"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_clutch_inv_v"
++            android:title="@string/q25_trackpad_clutch_inv_v"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_clutch_horizontal"
++            android:title="@string/q25_trackpad_clutch_horizontal"
++            android:persistent="false" />
++        <SwitchPreferenceCompat
++            android:key="q25_trackpad_clutch_inv_h"
++            android:title="@string/q25_trackpad_clutch_inv_h"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory android:title="@string/q25_trackpad_apps_category">
++        <Preference
++            android:key="q25_trackpad_per_app"
++            android:title="@string/q25_trackpad_per_app"
++            android:summary="@string/q25_trackpad_per_app_summary"
++            android:persistent="false" />
++    </PreferenceCategory>
++</PreferenceScreen>
+diff --git a/res/xml/system_dashboard_fragment.xml b/res/xml/system_dashboard_fragment.xml
+index 3dae93a4d86..bcf661e193f 100644
+--- a/res/xml/system_dashboard_fragment.xml
++++ b/res/xml/system_dashboard_fragment.xml
+@@ -66,6 +66,13 @@
+         android:title="@string/interaction_category_title"
+         android:order="-380">
+ 
++        <Preference
++            android:key="q25_trackpad"
++            android:title="@string/q25_trackpad_title"
++            android:summary="@string/q25_trackpad_summary"
++            android:icon="@drawable/ic_settings_touchpad"
++            android:fragment="com.android.settings.q25trackpad.TrackpadSettingsFragment" />
++
+         <Preference
+             android:key="Keyboard_settings"
+             android:title="@string/keyboard_settings"
+diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
+index 2a05a30620c..3ecf9b98e29 100644
+--- a/src/com/android/settings/core/gateway/SettingsGateway.java
++++ b/src/com/android/settings/core/gateway/SettingsGateway.java
+@@ -133,6 +133,7 @@ import com.android.settings.input.gamecontroller.GameControllerFragment;
+ import com.android.settings.input.gamecontroller.GameControllerListFragment;
+ import com.android.settings.inputmethod.AvailableVirtualKeyboardFragment;
+ import com.android.settings.inputmethod.KeyboardSettings;
++import com.android.settings.q25trackpad.TrackpadSettingsFragment;
+ import com.android.settings.inputmethod.ModifierKeysSettings;
+ import com.android.settings.inputmethod.NewKeyboardLayoutEnabledLocalesFragment;
+ import com.android.settings.inputmethod.PhysicalKeyboardFragment;
+@@ -247,6 +248,7 @@ public class SettingsGateway {
+             LocaleListEditor.class.getName(),
+             LanguageAndRegionSettings.class.getName(),
+             AvailableVirtualKeyboardFragment.class.getName(),
++            TrackpadSettingsFragment.class.getName(),
+             KeyboardSettings.class.getName(),
+             GameControllerFragment.class.getName(),
+             GameControllerListFragment.class.getName(),
+diff --git a/src/com/android/settings/q25trackpad/TrackpadPrefs.java b/src/com/android/settings/q25trackpad/TrackpadPrefs.java
+new file mode 100644
+index 00000000000..b85c8aa14fa
+--- /dev/null
++++ b/src/com/android/settings/q25trackpad/TrackpadPrefs.java
+@@ -0,0 +1,68 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.q25trackpad;
++
++import android.content.ContentResolver;
++import android.provider.Settings;
++
++/** Settings.Secure keys mirroring org.q25.trackpad.TrackpadKeys. */
++final class TrackpadPrefs {
++    private TrackpadPrefs() {}
++
++    static final String MODE = "q25_trackpad_mode";
++    static final String QUICK_MODES = "q25_trackpad_quick_modes";
++    static final String TOAST = "q25_trackpad_toast";
++    static final String HAPTIC = "q25_trackpad_haptic";
++    static final String CLUTCH = "q25_trackpad_clutch";
++    static final String CLUTCH_AUTO = "q25_trackpad_clutch_auto";
++    static final String CLUTCH_SPEED = "q25_trackpad_clutch_speed";
++    static final String CLUTCH_INV_V = "q25_trackpad_clutch_inv_v";
++    static final String CLUTCH_HORIZONTAL = "q25_trackpad_clutch_horizontal";
++    static final String CLUTCH_INV_H = "q25_trackpad_clutch_inv_h";
++    static final String SCROLL_SENS = "q25_trackpad_scroll_sens";
++    static final String SCROLL_HORIZONTAL = "q25_trackpad_scroll_horizontal";
++    static final String SCROLL_INV_V = "q25_trackpad_scroll_inv_v";
++    static final String SCROLL_INV_H = "q25_trackpad_scroll_inv_h";
++    static final String DIRECT_SENS = "q25_trackpad_direct_sens";
++    static final String DIRECT_HORIZONTAL = "q25_trackpad_direct_horizontal";
++    static final String DIRECT_INV_V = "q25_trackpad_direct_inv_v";
++    static final String DIRECT_INV_H = "q25_trackpad_direct_inv_h";
++    static final String CURSOR_SENS = "q25_trackpad_cursor_sens";
++    static final String PER_APP = "q25_trackpad_per_app";
++
++    static final int MODE_MOUSE = 0;
++    static final int MODE_KEYBOARD = 1;
++    static final int MODE_SCROLL = 2;
++    static final int MODE_DIRECT = 3;
++    static final int DEFAULT_QUICK_MASK = (1 << MODE_MOUSE) | (1 << MODE_KEYBOARD)
++            | (1 << MODE_SCROLL);
++
++    static final String[] MODES = {"Mouse", "Keyboard", "Scroll wheel", "Direct scroll"};
++
++    static int getInt(ContentResolver resolver, String key, int def) {
++        return Settings.Secure.getInt(resolver, key, def);
++    }
++
++    static void putInt(ContentResolver resolver, String key, int value) {
++        Settings.Secure.putInt(resolver, key, value);
++    }
++
++    static int nextQuickToggleMode(int current, int mask) {
++        final int[] order = {MODE_MOUSE, MODE_KEYBOARD, MODE_SCROLL, MODE_DIRECT};
++        if (mask == 0) mask = DEFAULT_QUICK_MASK;
++        int start = 0;
++        for (int i = 0; i < order.length; i++) {
++            if (order[i] == current) {
++                start = i;
++                break;
++            }
++        }
++        for (int i = 1; i <= order.length; i++) {
++            final int mode = order[(start + i) % order.length];
++            if ((mask & (1 << mode)) != 0) return mode;
++        }
++        return current;
++    }
++}
+diff --git a/src/com/android/settings/q25trackpad/TrackpadSettingsFragment.java b/src/com/android/settings/q25trackpad/TrackpadSettingsFragment.java
+new file mode 100644
+index 00000000000..275ab79f1d7
+--- /dev/null
++++ b/src/com/android/settings/q25trackpad/TrackpadSettingsFragment.java
+@@ -0,0 +1,326 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.q25trackpad;
++
++import android.content.ContentResolver;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.content.res.Resources;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.Settings;
++import android.app.AlertDialog;
++import android.text.TextUtils;
++import android.widget.Toast;
++
++import androidx.annotation.Nullable;
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/** Native Settings screen for the Q25 trackpad. */
++public class TrackpadSettingsFragment extends SettingsPreferenceFragment {
++    private static final String TAG = "Q25TrackpadSettings";
++
++    private ContentResolver mResolver;
++    private boolean mBinding;
++
++    @Override
++    public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
++        setPreferencesFromResource(R.xml.q25_trackpad_settings, rootKey);
++        mResolver = getContext().getContentResolver();
++    }
++
++    @Override
++    public void onStart() {
++        super.onStart();
++        bindPreferences();
++        refreshUi();
++    }
++
++    private void bindPreferences() {
++        if (mBinding) return;
++        mBinding = true;
++
++        ListPreference mode = findPreference("q25_trackpad_mode");
++        if (mode != null) {
++            setEntries(mode, R.array.q25_trackpad_mode_entries,
++                    R.array.q25_trackpad_mode_values,
++                    R.array.q25_trackpad_mode_labels);
++            mode.setOnPreferenceChangeListener((p, newValue) -> {
++                int value = TrackpadPrefs.MODE_MOUSE;
++                try {
++                    value = Integer.parseInt((String) newValue);
++                } catch (NumberFormatException ignored) {
++                }
++                TrackpadPrefs.putInt(mResolver, TrackpadPrefs.MODE, value);
++                p.setSummary(TrackpadPrefs.MODES[value]);
++                return true;
++            });
++        }
++
++        bindSwitch("q25_trackpad_toast", TrackpadPrefs.TOAST, 1);
++        bindSwitch("q25_trackpad_haptic", TrackpadPrefs.HAPTIC, 1);
++        bindSwitch("q25_trackpad_clutch", TrackpadPrefs.CLUTCH, 0);
++        bindSwitch("q25_trackpad_clutch_auto", TrackpadPrefs.CLUTCH_AUTO, 0);
++        bindSwitch("q25_trackpad_clutch_inv_v", TrackpadPrefs.CLUTCH_INV_V, 0);
++        bindSwitch("q25_trackpad_clutch_horizontal", TrackpadPrefs.CLUTCH_HORIZONTAL, 0);
++        bindSwitch("q25_trackpad_clutch_inv_h", TrackpadPrefs.CLUTCH_INV_H, 0);
++        bindSwitch("q25_trackpad_scroll_horizontal", TrackpadPrefs.SCROLL_HORIZONTAL, 0);
++        bindSwitch("q25_trackpad_scroll_inv_v", TrackpadPrefs.SCROLL_INV_V, 0);
++        bindSwitch("q25_trackpad_scroll_inv_h", TrackpadPrefs.SCROLL_INV_H, 0);
++        bindSwitch("q25_trackpad_direct_horizontal", TrackpadPrefs.DIRECT_HORIZONTAL, 0);
++        bindSwitch("q25_trackpad_direct_inv_v", TrackpadPrefs.DIRECT_INV_V, 0);
++        bindSwitch("q25_trackpad_direct_inv_h", TrackpadPrefs.DIRECT_INV_H, 0);
++
++        bindQuickMode("q25_trackpad_quick_mouse", TrackpadPrefs.MODE_MOUSE);
++        bindQuickMode("q25_trackpad_quick_keyboard", TrackpadPrefs.MODE_KEYBOARD);
++        bindQuickMode("q25_trackpad_quick_scroll", TrackpadPrefs.MODE_SCROLL);
++        bindQuickMode("q25_trackpad_quick_direct", TrackpadPrefs.MODE_DIRECT);
++
++        bindList("q25_trackpad_cursor_sens", TrackpadPrefs.CURSOR_SENS, 1,
++                R.array.q25_trackpad_cursor_entries, R.array.q25_trackpad_cursor_values,
++                R.array.q25_trackpad_cursor_entries);
++        bindList("q25_trackpad_scroll_sens", TrackpadPrefs.SCROLL_SENS, 1,
++                R.array.q25_trackpad_speed_entries, R.array.q25_trackpad_speed_values,
++                R.array.q25_trackpad_speed_entries);
++        bindList("q25_trackpad_direct_sens", TrackpadPrefs.DIRECT_SENS, 3,
++                R.array.q25_trackpad_direct_entries, R.array.q25_trackpad_direct_values,
++                R.array.q25_trackpad_direct_entries);
++        bindList("q25_trackpad_clutch_speed", TrackpadPrefs.CLUTCH_SPEED, 1,
++                R.array.q25_trackpad_clutch_entries, R.array.q25_trackpad_clutch_values,
++                R.array.q25_trackpad_clutch_entries);
++
++        Preference perApp = findPreference("q25_trackpad_per_app");
++        if (perApp != null) {
++            perApp.setOnPreferenceClickListener(p -> {
++                showAppPicker();
++                return true;
++            });
++        }
++    }
++
++    private void bindSwitch(String key, String setting, int def) {
++        SwitchPreferenceCompat pref = findPreference(key);
++        if (pref == null) return;
++        pref.setOnPreferenceChangeListener((p, newValue) -> {
++            boolean on = (Boolean) newValue;
++            TrackpadPrefs.putInt(mResolver, setting, on ? 1 : 0);
++            return true;
++        });
++    }
++
++    private void bindQuickMode(String key, int mode) {
++        SwitchPreferenceCompat pref = findPreference(key);
++        if (pref == null) return;
++        pref.setOnPreferenceChangeListener((p, newValue) -> {
++            int mask = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.QUICK_MODES,
++                    TrackpadPrefs.DEFAULT_QUICK_MASK);
++            boolean on = (Boolean) newValue;
++            if (on) mask |= (1 << mode);
++            else mask &= ~(1 << mode);
++            if (mask == 0) {
++                mask = (1 << mode);
++                Toast.makeText(getContext(), R.string.q25_trackpad_quick_need_one,
++                        Toast.LENGTH_SHORT).show();
++                return false;
++            }
++            TrackpadPrefs.putInt(mResolver, TrackpadPrefs.QUICK_MODES, mask);
++            return true;
++        });
++    }
++
++    private void bindList(String key, String setting, int def, int entriesRes,
++                          int valuesRes, int labelsRes) {
++        ListPreference pref = findPreference(key);
++        if (pref == null) return;
++        setEntries(pref, entriesRes, valuesRes, labelsRes);
++        pref.setOnPreferenceChangeListener((p, newValue) -> {
++            int value = 0;
++            try {
++                value = Integer.parseInt((String) newValue);
++            } catch (NumberFormatException ignored) {
++            }
++            TrackpadPrefs.putInt(mResolver, setting, value);
++            updateListSummary((ListPreference) p);
++            return true;
++        });
++    }
++
++    private void setEntries(ListPreference pref, int entriesRes, int valuesRes, int labelsRes) {
++        Resources res = getResources();
++        pref.setEntries(res.getStringArray(entriesRes));
++        pref.setEntryValues(res.getStringArray(valuesRes));
++    }
++
++    private void updateListSummary(ListPreference pref) {
++        CharSequence entry = pref.getEntry();
++        if (entry != null) pref.setSummary(entry);
++    }
++
++    private void refreshUi() {
++        ListPreference mode = findPreference("q25_trackpad_mode");
++        if (mode != null) {
++            int value = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.MODE,
++                    TrackpadPrefs.MODE_MOUSE);
++            if (value < 0 || value > 3) value = TrackpadPrefs.MODE_MOUSE;
++            mode.setValue(Integer.toString(value));
++            mode.setSummary(TrackpadPrefs.MODES[value]);
++        }
++        refreshSwitch("q25_trackpad_toast", TrackpadPrefs.TOAST, 1);
++        refreshSwitch("q25_trackpad_haptic", TrackpadPrefs.HAPTIC, 1);
++        refreshSwitch("q25_trackpad_clutch", TrackpadPrefs.CLUTCH, 0);
++        refreshSwitch("q25_trackpad_clutch_auto", TrackpadPrefs.CLUTCH_AUTO, 0);
++        refreshSwitch("q25_trackpad_clutch_inv_v", TrackpadPrefs.CLUTCH_INV_V, 0);
++        refreshSwitch("q25_trackpad_clutch_horizontal", TrackpadPrefs.CLUTCH_HORIZONTAL, 0);
++        refreshSwitch("q25_trackpad_clutch_inv_h", TrackpadPrefs.CLUTCH_INV_H, 0);
++        refreshSwitch("q25_trackpad_scroll_horizontal", TrackpadPrefs.SCROLL_HORIZONTAL, 0);
++        refreshSwitch("q25_trackpad_scroll_inv_v", TrackpadPrefs.SCROLL_INV_V, 0);
++        refreshSwitch("q25_trackpad_scroll_inv_h", TrackpadPrefs.SCROLL_INV_H, 0);
++        refreshSwitch("q25_trackpad_direct_horizontal", TrackpadPrefs.DIRECT_HORIZONTAL, 0);
++        refreshSwitch("q25_trackpad_direct_inv_v", TrackpadPrefs.DIRECT_INV_V, 0);
++        refreshSwitch("q25_trackpad_direct_inv_h", TrackpadPrefs.DIRECT_INV_H, 0);
++
++        int quick = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.QUICK_MODES,
++                TrackpadPrefs.DEFAULT_QUICK_MASK);
++        refreshSwitchValue("q25_trackpad_quick_mouse", (quick & (1 << TrackpadPrefs.MODE_MOUSE)) != 0);
++        refreshSwitchValue("q25_trackpad_quick_keyboard", (quick & (1 << TrackpadPrefs.MODE_KEYBOARD)) != 0);
++        refreshSwitchValue("q25_trackpad_quick_scroll", (quick & (1 << TrackpadPrefs.MODE_SCROLL)) != 0);
++        refreshSwitchValue("q25_trackpad_quick_direct", (quick & (1 << TrackpadPrefs.MODE_DIRECT)) != 0);
++
++        refreshList("q25_trackpad_cursor_sens", TrackpadPrefs.CURSOR_SENS, 1);
++        refreshList("q25_trackpad_scroll_sens", TrackpadPrefs.SCROLL_SENS, 1);
++        refreshList("q25_trackpad_direct_sens", TrackpadPrefs.DIRECT_SENS, 3);
++        refreshList("q25_trackpad_clutch_speed", TrackpadPrefs.CLUTCH_SPEED, 1);
++
++        Preference perApp = findPreference("q25_trackpad_per_app");
++        if (perApp != null) {
++            int count = parseOverrides().size();
++            perApp.setSummary(count == 0 ? getString(R.string.q25_trackpad_per_app_summary)
++                    : getString(R.string.q25_trackpad_per_app_count, count));
++        }
++    }
++
++    private void refreshSwitch(String key, String setting, int def) {
++        refreshSwitchValue(key, TrackpadPrefs.getInt(mResolver, setting, def) != 0);
++    }
++
++    private void refreshSwitchValue(String key, boolean value) {
++        SwitchPreferenceCompat pref = findPreference(key);
++        if (pref != null) pref.setChecked(value);
++    }
++
++    private void refreshList(String key, String setting, int def) {
++        ListPreference pref = findPreference(key);
++        if (pref == null) return;
++        int value = TrackpadPrefs.getInt(mResolver, setting, def);
++        pref.setValue(Integer.toString(value));
++        updateListSummary(pref);
++    }
++
++    private Map<String, Integer> parseOverrides() {
++        Map<String, Integer> map = new LinkedHashMap<>();
++        String raw = Settings.Secure.getString(mResolver, TrackpadPrefs.PER_APP);
++        if (TextUtils.isEmpty(raw)) return map;
++        for (String part : raw.split(";")) {
++            int eq = part.indexOf('=');
++            if (eq <= 0 || eq + 1 >= part.length()) continue;
++            try {
++                map.put(part.substring(0, eq), Integer.parseInt(part.substring(eq + 1)));
++            } catch (NumberFormatException ignored) {
++            }
++        }
++        return map;
++    }
++
++    private void saveOverrides(Map<String, Integer> map) {
++        StringBuilder sb = new StringBuilder();
++        List<String> keys = new ArrayList<>(map.keySet());
++        Collections.sort(keys);
++        for (String pkg : keys) {
++            if (sb.length() > 0) sb.append(';');
++            sb.append(pkg).append('=').append(map.get(pkg));
++        }
++        Settings.Secure.putString(mResolver, TrackpadPrefs.PER_APP, sb.toString());
++    }
++
++    private void showAppPicker() {
++        final PackageManager pm = getContext().getPackageManager();
++        Intent intent = new Intent(Intent.ACTION_MAIN);
++        intent.addCategory(Intent.CATEGORY_LAUNCHER);
++        List<ResolveInfo> resolved = pm.queryIntentActivities(intent, 0);
++        final Map<String, String> labels = new LinkedHashMap<>();
++        for (ResolveInfo ri : resolved) {
++            if (ri.activityInfo == null) continue;
++            String pkg = ri.activityInfo.packageName;
++            if (pkg.equals(getContext().getPackageName())) continue;
++            CharSequence label = ri.loadLabel(pm);
++            labels.put(pkg, label != null ? label.toString() : pkg);
++        }
++        final List<String> pkgs = new ArrayList<>(labels.keySet());
++        Collections.sort(pkgs, (a, b) -> labels.get(a).compareToIgnoreCase(labels.get(b)));
++        final String[] items = new String[pkgs.size()];
++        Map<String, Integer> overrides = parseOverrides();
++        for (int i = 0; i < pkgs.size(); i++) {
++            String pkg = pkgs.get(i);
++            Integer mode = overrides.get(pkg);
++            String suffix = mode == null ? getString(R.string.q25_trackpad_per_app_default)
++                    : TrackpadPrefs.MODES[mode];
++            items[i] = labels.get(pkg) + " — " + suffix;
++        }
++        new AlertDialog.Builder(getContext())
++                .setTitle(R.string.q25_trackpad_per_app_pick)
++                .setItems(items, (dialog, which) -> showModePicker(pkgs.get(which), labels.get(pkgs.get(which))))
++                .setNegativeButton(android.R.string.cancel, null)
++                .setNeutralButton(R.string.q25_trackpad_per_app_clear, (dialog, which) -> {
++                    saveOverrides(new LinkedHashMap<>());
++                    refreshUi();
++                })
++                .show();
++    }
++
++    private void showModePicker(String pkg, String label) {
++        final String[] modes = {
++                getString(R.string.q25_trackpad_per_app_default),
++                TrackpadPrefs.MODES[TrackpadPrefs.MODE_MOUSE],
++                TrackpadPrefs.MODES[TrackpadPrefs.MODE_KEYBOARD],
++                TrackpadPrefs.MODES[TrackpadPrefs.MODE_SCROLL],
++                TrackpadPrefs.MODES[TrackpadPrefs.MODE_DIRECT]
++        };
++        Map<String, Integer> overrides = parseOverrides();
++        Integer current = overrides.get(pkg);
++        int checked = current == null ? 0 : current + 1;
++        new AlertDialog.Builder(getContext())
++                .setTitle(getString(R.string.q25_trackpad_per_app_mode, label))
++                .setSingleChoiceItems(modes, checked, (dialog, which) -> {
++                    Map<String, Integer> map = parseOverrides();
++                    if (which == 0) map.remove(pkg);
++                    else map.put(pkg, which - 1);
++                    saveOverrides(map);
++                    dialog.dismiss();
++                    refreshUi();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return android.app.settings.SettingsEnums.SETTINGS_SYSTEM_CATEGORY;
++    }
++}
+diff --git a/src/com/android/settings/q25trackpad/TrackpadTileService.java b/src/com/android/settings/q25trackpad/TrackpadTileService.java
+new file mode 100644
+index 00000000000..8f910716441
+--- /dev/null
++++ b/src/com/android/settings/q25trackpad/TrackpadTileService.java
+@@ -0,0 +1,72 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.q25trackpad;
++
++import android.content.ContentResolver;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.Settings;
++import android.service.quicksettings.Tile;
++import android.service.quicksettings.TileService;
++
++/** Quick Settings tile: tap cycles modes, long-press opens the Trackpad settings page. */
++public class TrackpadTileService extends TileService {
++    private ContentResolver mResolver;
++    private final ContentObserver mObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
++        @Override
++        public void onChange(boolean selfChange) {
++            updateTile();
++        }
++    };
++
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        mResolver = getContentResolver();
++    }
++
++    @Override
++    public void onStartListening() {
++        super.onStartListening();
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadPrefs.MODE),
++                false, mObserver);
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(TrackpadPrefs.QUICK_MODES),
++                false, mObserver);
++        updateTile();
++    }
++
++    @Override
++    public void onStopListening() {
++        mResolver.unregisterContentObserver(mObserver);
++        super.onStopListening();
++    }
++
++    @Override
++    public void onClick() {
++        super.onClick();
++        int current = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.MODE,
++                TrackpadPrefs.MODE_MOUSE);
++        int mask = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.QUICK_MODES,
++                TrackpadPrefs.DEFAULT_QUICK_MASK);
++        int next = TrackpadPrefs.nextQuickToggleMode(current, mask);
++        if (next != current) {
++            TrackpadPrefs.putInt(mResolver, TrackpadPrefs.MODE, next);
++        }
++        updateTile();
++    }
++
++    private void updateTile() {
++        Tile tile = getQsTile();
++        if (tile == null) return;
++        int mode = TrackpadPrefs.getInt(mResolver, TrackpadPrefs.MODE,
++                TrackpadPrefs.MODE_MOUSE);
++        if (mode < 0 || mode > TrackpadPrefs.MODES.length - 1) mode = 0;
++        tile.setLabel("Trackpad");
++        tile.setSubtitle(TrackpadPrefs.MODES[mode]);
++        tile.setState(Tile.STATE_ACTIVE);
++        tile.updateTile();
++    }
++}
+diff --git a/src/com/android/settings/qstile/QSTileLongPressGatewayActivity.kt b/src/com/android/settings/qstile/QSTileLongPressGatewayActivity.kt
+index b25e589cdff..91b643df1cf 100644
+--- a/src/com/android/settings/qstile/QSTileLongPressGatewayActivity.kt
++++ b/src/com/android/settings/qstile/QSTileLongPressGatewayActivity.kt
+@@ -31,6 +31,8 @@ import com.android.settings.network.telephony.satellite.quicksettings.SatelliteL
+ import com.android.settings.network.telephony.satellite.quicksettings.SatelliteTileService
+ import com.android.settings.network.telephony.satellite.quicksettings.SatelliteUtils
+ import com.android.settings.overlay.FeatureFactory
++import com.android.settings.q25trackpad.TrackpadSettingsFragment
++import com.android.settings.q25trackpad.TrackpadTileService
+ 
+ /** A gateway activity for handling long-press actions on Quick Settings tiles. */
+ class QSTileLongPressGatewayActivity : AppCompatActivity() {
+@@ -55,6 +57,14 @@ class QSTileLongPressGatewayActivity : AppCompatActivity() {
+                 finish()
+                 return
+             }
++            TrackpadTileService::class.java.name -> {
++                SubSettingLauncher(this)
++                    .setDestination(TrackpadSettingsFragment::class.java.name)
++                    .setSourceMetricsCategory(SettingsEnums.SETTINGS_SYSTEM_CATEGORY)
++                    .launch()
++                finish()
++                return
++            }
+             AdbWirelessDebuggingDevelopmentTile::class.java.name -> {
+                 if (AdbWirelessDebuggingPreferenceController.isAvailable(this)) {
+                     Log.d(TAG, "Long press from wireless debugging qstile")
+-- 
+2.56.1
+
